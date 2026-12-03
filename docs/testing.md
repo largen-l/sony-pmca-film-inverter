@@ -4,6 +4,18 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.36.0: d-pad with Flip; calibration at the G–M step limit (2026-12-02)
+
+- With Flip display on, the d-pad's right key stepped up like the left key, for every row (aperture, Black,
+  Temp…): the dial check also matched the left/right keys and skipped the Flip swap. The dials and touch were fine.
+- Calibration accepts the closest G–M setting the camera has: when one G–M step swings the green ratio past
+  neutral, being within ~60% of that step's effect counts as neutral (and the film is saved). The log shows the limit.
+
+| Test | Result |
+|---|---|
+| d-pad left/right with Flip on: both directions | pending |
+| Calibrate film base (Ektacolor Pro 160): neutral and saved | pending |
+
 ## v0.35.0: wait for an adapted lens before each shot (2026-12-02)
 
 **Found on the camera (v0.34.0, Kodak Ektacolor Pro 160 base calibration, A-mount 50mm F2.8 Macro on an LA-EA2 adapter):**
@@ -18,9 +30,10 @@ again; if it doesn't, the shot is taken anyway with a message to check the lens 
 
 | Test | Result |
 |---|---|
-| Calibrate film base (Ektacolor Pro 160) settles with the adapted lens | pending |
-| Shots with the adapted lens: none overexposed after the camera reopens | pending |
-| EV message shows once | pending |
+| Measurement shots with the adapted lens: consistent exposure after the camera reopens | ✅ base read 137/138/134 then 137/136/142 (was 120 then 255) |
+| Calibrate film base (Ektacolor Pro 160) | ❌ always "close (check)", 2% / 6–10% off, nothing saved: the camera's G–M shift moves in whole steps and one step swings the green ratio ~0.17, so the < 5% target was out of reach → v0.36.0 |
+| One shot clipped right after the lens dropped out and came back wide open (f/2.8) | ⚠️ once in 4 runs |
+| d-pad left/right with Flip on | ❌ both stepped up (all rows) → v0.36.0 |
 
 ## v0.34.0: lens controls fixes (2026-12-02)
 

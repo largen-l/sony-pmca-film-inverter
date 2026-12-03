@@ -151,7 +151,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.35, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.36, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -1460,8 +1460,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (menuOpen) { menuSel = (menuSel + 1) % menuItems.size(); styleMenu(); } else selectRow(row + 1);
             return true;
         }
-        if (right || isNext(scan)) { if (!menuOpen) stepRow(+1); return true; }
-        if (left || isPrev(scan)) { if (!menuOpen) stepRow(-1); return true; }
+        // Dials only here: isNext/isPrev also match the left/right keys, which skipped the Flip swap above, so with
+        // Flip on the right key stepped up like the left one (0.35: "aperture only goes up with the d-pad").
+        boolean dialNext = scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_CLOCKWISE
+                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_CLOCKWISE;
+        boolean dialPrev = scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_COUNTERCW
+                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_COUNTERCW;
+        if (right || dialNext) { if (!menuOpen) stepRow(+1); return true; }
+        if (left || dialPrev) { if (!menuOpen) stepRow(-1); return true; }
         return super.onKeyDown(keyCode, e);
     }
 
@@ -2310,6 +2316,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             double[] best = r;
             int[] bestCodes = codes.clone();
             double scale = 1;
+            double gmStep = 0;                                       // measured effect of one G–M step on r[1]
             for (int step = 1; step <= 3 && worst(best) >= 0.03; step++) {
                 double det = a * d - b * c;
                 double dm = (-best[0] * d + best[1] * b) / det, dg = (-a * best[1] + c * best[0]) / det;
@@ -2319,6 +2326,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 int tg = shiftGM;
                 if (Math.abs(tm - bestM) < 1 && tg == bestG) break;      // the step rounds to the same setting
                 double[] rn = calShot(codes, "step " + step);
+                if (rn != null && tg != bestG && Math.signum(rn[1]) != Math.signum(best[1]))
+                    gmStep = Math.max(gmStep, Math.abs(rn[1] - best[1]) / Math.abs(tg - bestG));
                 if (rn != null && worst(rn) < worst(best)) {
                     double xm = tm - bestM, xg = tg - bestG;             // Broyden update of the slopes along the step
                     double n = xm * xm + xg * xg;
@@ -2338,10 +2347,15 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             requestCurve();
             saveRoll();
             refreshRow();
-            boolean good = worst(best) < 0.05;
+            // The camera's G–M shift moves in whole steps; on this body one step moves the green ratio ~0.17, so the
+            // closest setting can be ~0.08 off and "< 0.05" was never reached (Ektacolor, 0.35: 2%/6–10% off every
+            // run, nothing saved). Within ~0.6 of one step's effect is as neutral as this camera can make it.
+            double gmLimit = Math.max(0.05, 0.6 * gmStep);
+            boolean good = Math.abs(best[0]) < 0.05 && Math.abs(best[1]) < gmLimit;
             String saved = null;
             if (good) { calTemp = temp; calGm = shiftGM; savePrefs(); saved = saveCalibrationAsFilm(); }
-            out(String.format("calib done: %dK G-M %d, r=[%.3f %.3f]%s", temp, shiftGM, best[0], best[1], good ? "" : " (not neutral)")
+            out(String.format("calib done: %dK G-M %d, r=[%.3f %.3f] (G-M limit %.3f)%s", temp, shiftGM, best[0], best[1], gmLimit,
+                    good ? "" : " (not neutral)")
                     + (saved != null ? ", saved as film \"" + saved + "\"" : ""));
             showToast((good ? "Base neutral: " : "Base close (check): ") + temp + " K, " + shiftLabel()
                     + String.format(" (off %.0f%%/%.0f%%)", 100 * Math.abs(best[0]), 100 * Math.abs(best[1]))
