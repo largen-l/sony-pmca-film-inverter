@@ -4,6 +4,21 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.33.0: focus stays held through the shot cycle; one theme (2026-12-02)
+
+- After each shot the app closes and reopens the camera (the only way this body saves the next shot). It used to
+  restore AF during that close, and the camera started focusing on its own, moving the lens. With focus held, the
+  camera now stays in manual focus through that cycle; AF comes back when you leave the app.
+- Lens controls: the exposure pill and the "Exposure ›" chip have their own row under the top pills.
+- Themes: release builds have the Minimal look only. `python tool/run.py build --themes` brings back the 8
+  built-in themes and theme files from the card.
+
+| Test | Result |
+|---|---|
+| Focus holds across several shots | pending |
+| Top row with Lens controls on: nothing overlaps | pending |
+| AF restored after exit | pending |
+
 ## v0.32.0: focus hold fixes (2026-12-02)
 
 Only the first answer to each autofocus counts, one autofocus per half-press (the body sends several key-downs),
@@ -12,8 +27,9 @@ a normal shutter press keeps the focus. A failed refocus keeps the earlier focus
 
 | Test | Result |
 |---|---|
-| Focus holds across several shots | pending |
-| Long half-press refocuses; a normal shutter press doesn't | pending |
+| One autofocus per half-press; the second answer ignored; manual focus kept when the camera reopens | ✅ (log) |
+| Focus holds across several shots | ❌ the app put the camera back in AF while closing it after each shot, and the camera then focused by itself → v0.33.0 |
+| Lens controls: top row | ❌ the exposure pills overlapped the film and white balance pills → v0.33.0 |
 
 ## v0.31.0: hold focus between shots, lens controls layout (2026-12-02)
 

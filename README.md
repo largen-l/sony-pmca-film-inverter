@@ -3,7 +3,7 @@
 In-camera **color negative inversion** for the **Sony a6500**, built as a PlayMemories Camera App (PMCA),
 installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a desktop reference engine.
 
-> Status: **early (0.32)**: inverted live view and in-camera positives work; calibration features are new
+> Status: **early (0.33)**: inverted live view and in-camera positives work; calibration features are new
 > and still being tested on the camera. Not ready for everyday use.
 > Unofficial, not affiliated with Sony. Installing custom apps is at your own risk.
 
@@ -32,7 +32,7 @@ installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a des
 | `docs/` | Plan, checkpoints, API findings |
 | `toolchain*/`, `scans/`, `build/`, `dist/` | Local only (git-ignored) |
 
-## On the camera (0.32)
+## On the camera (0.33)
 
 The app opens straight into **inverted live view**: the camera's own image processor applies an inverted
 tone curve, so live view and captured JPEGs are positives (the RAW stays the untouched negative).
@@ -43,7 +43,7 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   orange mask stops turning blue, and the base becomes the black point),
   *Film* (saved base measurements, one per film: choosing one loads its white balance and black point with no shots; calibrating saves to the selected film, or as a new "Film N". Names can be edited in `FILMINV/FILMS.TXT`), *Check alignment* (measures the film edge angle and says which way to rotate), *Review captures*
   (browse the positives the app made; left/right or the dials, or tap the screen's left/right third), alignment guides,
-  2 s capture delay, silent shutter, themes, display flip, *Develop newest frame* (in-camera positive of the
+  2 s capture delay, silent shutter, display flip, *Develop newest frame* (in-camera positive of the
   newest RAW+JPEG negative, auto-cropped), log, reset roll, exit.
 - **Lens controls** (Menu, off by default; for lenses with electronic contacts): adds an *Exposure ›* page of
   chips for **f/**, **Shutter**, **ISO** and **EV**, a status pill with the current exposure, and autofocus on a
@@ -63,8 +63,9 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   **darktable** or **RawTherapee**. darktable and RawTherapee need one step after copying the card:
   `filminverter sidecars <folder>`. Details, tuning and Lightroom test steps: [docs/sidecars.md](docs/sidecars.md).
 - Calibration and levels are kept per roll in `FILMINV/ROLL.TXT`.
-- **Themes**: 8 built in; make your own in the desktop tool's **Themes** tab (or `filminverter theme ...`),
-  which writes the `.JSN` file to `FILMINV/THEMES/` on the card.
+- **Themes**: the app uses the Minimal look. The other 7 built-in themes and theme files from the card
+  (`FILMINV/THEMES/*.JSN`, made in the desktop tool's **Themes** tab or with `filminverter theme ...`) are a
+  build option: `python tool/run.py build --themes`. Release APKs leave them out.
 - Every camera setting the app changes is restored when it exits.
 
 ## Desktop tool (Windows, macOS, Linux)
@@ -80,7 +81,7 @@ One program, `filminverter`, as a window (run it with no arguments) or a command
 | `sidecars [folder]` | Readies the camera's darktable/RawTherapee sidecars (rename + white balance), see [docs/sidecars.md](docs/sidecars.md) |
 | `theme list / export / install` | Camera UI themes (8.3 file names, as the camera requires) |
 | `card find / logs` | Finds the camera card; copies the app's log and outputs to the computer |
-| `setup`, `build` | Developer: download the toolchain (~1 GB) and build the camera app (needs a source checkout) |
+| `setup`, `build [--themes]` | Developer: download the toolchain (~1 GB) and build the camera app (needs a source checkout; `--themes` adds the 8 UI themes) |
 | `decompile <apk>`, `udev` | Developer: inspect a camera app; Linux USB permission rule |
 
 **Get it:** single-file executables are attached to each [GitHub release](../../releases) (built and tested

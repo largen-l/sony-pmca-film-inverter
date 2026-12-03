@@ -73,6 +73,7 @@ public final class Theme {
     /** Built-ins plus valid theme files from the card; bad files are reported in `errors` and skipped. */
     public static List<Theme> all(File dir, List<String> errors) {
         List<Theme> list = builtIns();
+        if (!BuildOptions.THEMES) return new ArrayList<Theme>(list.subList(0, 1));   // default build: Minimal only
         File[] fs = dir.listFiles();
         if (fs == null) return list;
         Arrays.sort(fs);

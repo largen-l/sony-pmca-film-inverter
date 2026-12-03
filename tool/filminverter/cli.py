@@ -64,6 +64,7 @@ def main(argv=None) -> int:
     b = sub.add_parser("build", help="build the camera app (APK)")
     b.add_argument("app", nargs="?", default="FilmInverter", help="FilmInverter (default) or PMCADemo")
     b.add_argument("--dir", help="build any app folder")
+    b.add_argument("--themes", action="store_true", help="include all 8 UI themes and card theme files (default: Minimal only)")
     i = sub.add_parser("install", help="install an APK on the camera (USB Mass Storage mode)")
     i.add_argument("apk", nargs="?", help="APK file (default: the last build)")
     i.add_argument("--latest", action="store_true", help="download the latest released APK from GitHub")
@@ -95,7 +96,7 @@ def main(argv=None) -> int:
             toolchain.setup(log, with_ndk=a.with_ndk)
         elif a.cmd == "build":
             from . import build
-            build.build(log, app=a.app, app_dir=a.dir)
+            build.build(log, app=a.app, app_dir=a.dir, themes=a.themes)
         elif a.cmd == "install":
             apk = Path(a.apk) if a.apk else (camera.latest_release_apk(log) if a.latest else camera.default_apk())
             if apk is None:

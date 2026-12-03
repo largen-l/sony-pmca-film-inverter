@@ -112,6 +112,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private boolean focusLogged;
     private volatile boolean focusHeld;                    // autofocus locked once: later shots in manual focus (lens stays)
     private volatile boolean afPending;                    // half-press autofocus running
+    private String userFocusMode;                           // the camera's focus mode before the app touched it
+    private boolean closingForShot;                         // restoreCamera between shots: keep held focus
     private boolean refocusQueued;
     private int afToken;                                    // the autofocus whose callback counts (later ones ignored)
     private final Runnable refocus = new Runnable() { public void run() {
@@ -149,7 +151,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.32, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.33, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -589,9 +591,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     // ------------------------------------------------------------------ 1 Minimal: pills on top, one bottom bar
     private void layoutMinimal(Theme t) {
-        LinearLayout top = pillRow(modePill, framePill, expPill, pageChip);   // page chip up here: the bar is full
-        put(top, 12, 12, -2, -2);
+        put(pillRow(modePill, framePill), 12, 12, -2, -2);
         putRight(pillRow(basePill, wbPill), 12, 12, -2, -2);
+        put(pillRow(expPill, pageChip), 12, 50, -2, -2);     // Lens controls: own row (the top row is full)
 
         LinearLayout bar = box(false);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -612,7 +614,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         bar.addView(mid, lpw(-2, 1f));
         bar.addView(captureBtn, lp(R(76), 76));
         put(bar, 0, 368, -1, 112);
-        menuLeft = 12; menuBottom = 116; toastTop = 52;
+        menuLeft = 12; menuBottom = 116; toastTop = lensControls ? 90 : 52;
     }
 
     // ------------------------------------------------------------------ 2 Camera: the camera's own menu style
@@ -689,7 +691,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void layoutMaterial(Theme t) {
         int chip = 0xd9111414;
         pills(t, chip, t.text, 8, null, 13, modePill, framePill, expPill, basePill, wbPill);
-        put(pillRow(modePill, framePill, expPill, pageChip), 16, 16, -2, -2);
+        put(pillRow(modePill, framePill), 16, 16, -2, -2);
+        put(pillRow(expPill, pageChip), 16, 56, -2, -2);
         LinearLayout topR = pillRow(basePill, wbPill);
         style(menuBtn, 11, t.text, null, shape(chip, 0, 20));
         LinearLayout.LayoutParams mb = lp(R(44), 40); mb.leftMargin = X(8);
@@ -1341,7 +1344,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         addMenu("Circle shape: " + aspectPct + "% wide", new Action() { public void run() {
             aspectPct = aspectPct <= 75 ? 100 : aspectPct - 5; savePrefs(); applyAspect();
             showToast("Circle shape " + aspectPct + "%: pick what looks round"); } });
-        addMenu("Theme: " + themes.get(themeIdx).name, new Action() { public void run() {
+        if (BuildOptions.THEMES) addMenu("Theme: " + themes.get(themeIdx).name, new Action() { public void run() {
             themeIdx = (themeIdx + 1) % themes.size(); savePrefs(); applyTheme();
             showToast("Theme " + themes.get(themeIdx).name + " (" + themes.get(themeIdx).source + ")"); } });
         addMenu("Flip display: " + (flipMode == 1 ? "on" : "off"), new Action() { public void run() {
@@ -1671,6 +1674,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             Camera.Parameters p = cam.getParameters();
             savedParams.clear();
             for (String k : SAVED_KEYS) savedParams.put(k, p.get(k));
+            if (userFocusMode == null || !focusHeld) userFocusMode = savedParams.get("focus-mode");
+            savedParams.put("focus-mode", userFocusMode);   // what exit restores (held focus reopens in manual)
             out("saved settings: " + savedParams);
             paramsChanged = false;
             if (!SAVE_FMT[saveMode].equals(savedParams.get("storage-fmt"))) setParamsWith(cam, "storage-fmt", SAVE_FMT[saveMode]);
@@ -1785,11 +1790,18 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (paramsChanged && !savedParams.isEmpty()) {
                 Camera cam = cameraEx.getNormalCamera();
                 Camera.Parameters p = cam.getParameters();
-                for (Map.Entry<String, String> e : savedParams.entrySet()) if (e.getValue() != null) p.set(e.getKey(), e.getValue());
+                // Between shots with focus held, stay in manual: switching back to AF while the camera closes makes it
+                // focus by itself (seen in the 0.32 log after every shot), which moved the lens off the film.
+                boolean keepManual = closingForShot && focusHeld;
+                for (Map.Entry<String, String> e : savedParams.entrySet()) {
+                    if (e.getValue() == null || (keepManual && "focus-mode".equals(e.getKey()))) continue;
+                    p.set(e.getKey(), e.getValue());
+                }
                 cam.setParameters(p);
                 Camera.Parameters r = cam.getParameters();
                 StringBuilder s = new StringBuilder("settings restored:");
                 for (Map.Entry<String, String> e : savedParams.entrySet()) {
+                    if (keepManual && "focus-mode".equals(e.getKey())) { s.append(" focus-mode=held"); continue; }
                     String got = r.get(e.getKey());
                     boolean ok = e.getValue() == null ? got == null : e.getValue().equals(got);
                     s.append(' ').append(e.getKey()).append(ok ? "=ok" : "=MISMATCH(" + got + " vs " + e.getValue() + ")");
@@ -1948,7 +1960,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     /** Half-press: autofocus now (from AF, even when focus is held), and hold focus on success. UI thread. */
     private void halfPressFocus() {
-        String orig = savedParams.get("focus-mode");
+        String orig = userFocusMode;
         if (orig == null || isManualFocus(orig)) return;   // the lens or body is set to MF: the owner focuses
         final boolean wasHeld = focusHeld;
         if (wasHeld) setParams("focus-mode", orig);
@@ -2013,7 +2025,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             out("  released +" + (System.currentTimeMillis() - t0) + " ms");
         } }, 2500);
         Thread.sleep(3000);
-        restoreCamera();
+        closingForShot = true;
+        try { restoreCamera(); } finally { closingForShot = false; }
         out("  camera closed +" + (System.currentTimeMillis() - t0) + " ms");
         startLive();
         out("  live view reopened +" + (System.currentTimeMillis() - t0) + " ms");
