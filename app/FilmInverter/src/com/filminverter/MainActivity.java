@@ -110,6 +110,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private boolean paramsChanged;
     private volatile boolean capturing;
     private boolean focusLogged;
+    private volatile boolean focusHeld;                    // autofocus locked once: later shots in manual focus (lens stays)
+    private volatile boolean afPending;                    // half-press autofocus running
     private long lastCurveAt;
     private boolean curvePending;
     private static final long CURVE_MIN_MS = 150;
@@ -139,7 +141,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.30, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.31, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -579,7 +581,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     // ------------------------------------------------------------------ 1 Minimal: pills on top, one bottom bar
     private void layoutMinimal(Theme t) {
-        LinearLayout top = pillRow(modePill, framePill, expPill);
+        LinearLayout top = pillRow(modePill, framePill, expPill, pageChip);   // page chip up here: the bar is full
         put(top, 12, 12, -2, -2);
         putRight(pillRow(basePill, wbPill), 12, 12, -2, -2);
 
@@ -593,7 +595,6 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         mid.setPadding(X(14), 0, X(14), 0);
         LinearLayout chipRow = box(false);
         for (TextView c : chips) { LinearLayout.LayoutParams cl = lp(-2, -2); cl.rightMargin = X(6); chipRow.addView(c, cl); }
-        chipRow.addView(pageChip, lp(-2, -2));
         mid.addView(chipRow);
         LinearLayout sliderRow = box(false);
         sliderRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -680,7 +681,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void layoutMaterial(Theme t) {
         int chip = 0xd9111414;
         pills(t, chip, t.text, 8, null, 13, modePill, framePill, expPill, basePill, wbPill);
-        put(pillRow(modePill, framePill, expPill), 16, 16, -2, -2);
+        put(pillRow(modePill, framePill, expPill, pageChip), 16, 16, -2, -2);
         LinearLayout topR = pillRow(basePill, wbPill);
         style(menuBtn, 11, t.text, null, shape(chip, 0, 20));
         LinearLayout.LayoutParams mb = lp(R(44), 40); mb.leftMargin = X(8);
@@ -706,8 +707,6 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             LinearLayout.LayoutParams cl = lp(-2, -2); cl.rightMargin = X(8);
             chipRow.addView(c, cl);
         }
-        pageChip.setPadding(X(12), Y(6), X(12), Y(6));
-        chipRow.addView(pageChip, lp(-2, -2));
         LinearLayout.LayoutParams crp = lp(-1, -2); crp.topMargin = Y(10);
         sheet.addView(chipRow, crp);
         LinearLayout row2 = box(false);
@@ -1425,10 +1424,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             return true;
         }
         if (isShutter(scan)) { onShutterAction(); return true; }
-        if (isHalfPress(scan)) {                            // autofocus only with Lens controls on (manual lens: nothing to do)
-            if (lensControls && exposure.electronicLens() && cameraEx != null && !busy && !capturing && e.getRepeatCount() == 0) {
-                try { cameraEx.getNormalCamera().autoFocus(null); } catch (Throwable t) { err("autofocus", t); }
-            }
+        if (isHalfPress(scan)) {                            // focus again (autofocus lens in AF; manual: nothing to do)
+            if (exposure.electronicLens() && cameraEx != null && !busy && !capturing && e.getRepeatCount() == 0) halfPressFocus();
             return true;
         }
         // With Flip on the screen is upside down, so the four-way keys follow what the screen shows: the key at
@@ -1455,7 +1452,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent e) {
         if (isHalfPress(e.getScanCode())) {                 // as PMCADemo: focus is held only while half-pressed
-            if (lensControls && exposure.electronicLens() && cameraEx != null && !capturing) {
+            if (afPending && cameraEx != null && !capturing) {
+                afPending = false;
                 try { cameraEx.getNormalCamera().cancelAutoFocus(); } catch (Throwable t) { err("cancel autofocus", t); }
             }
             return true;
@@ -1662,6 +1660,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (!SAVE_FMT[saveMode].equals(savedParams.get("storage-fmt"))) setParamsWith(cam, "storage-fmt", SAVE_FMT[saveMode]);
             if (silent) setParamsWith(cam, "silent-shutter-mode", "true");
             if (wbActive) applyWbWith(cam);
+            String fm = savedParams.get("focus-mode");
+            if (focusHeld && fm != null && !isManualFocus(fm)) setParamsWith(cam, "focus-mode", "manual");
             cam.setPreviewDisplay(surface.getHolder());
             cam.startPreview();
             live = true;
@@ -1903,7 +1903,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             mode = p.get("focus-mode");
             modes = p.get("focus-mode-values");
         } catch (Throwable t) { err("read focus mode", t); return; }
-        if (mode == null || isManualFocus(mode)) return;
+        if (mode == null || isManualFocus(mode)) return;   // manual (lens switch or menu), or focus already held
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         final boolean[] ok = new boolean[1];
         ui.post(new Runnable() { public void run() {
@@ -1917,12 +1917,42 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         boolean answered = done.await(4000, java.util.concurrent.TimeUnit.MILLISECONDS);
         out("  autofocus (" + mode + ") " + (!answered ? "no answer" : ok[0] ? "locked" : "failed")
                 + " +" + (System.currentTimeMillis() - t0) + " ms");
-        if (answered && ok[0]) return;
+        if (answered && ok[0]) {                            // hold it: no refocus (or hunting) on the next shots
+            focusHeld = true;
+            setParams("focus-mode", "manual");
+            showToast("Focus locked for the next shots (half-press to focus again)");
+            return;
+        }
         String manual = null;
         if (modes != null) for (String m : modes.split(",")) if (m.trim().equalsIgnoreCase("manual") || m.trim().equalsIgnoreCase("mf")) { manual = m.trim(); break; }
         if (manual == null) { out("  no manual focus mode in [" + modes + "]: the camera may not release"); return; }
         setParams("focus-mode", manual);
-        showToast("Focus not found: shot taken with manual focus");
+        showToast("Focus not found: shot taken as it is. Half-press to focus, or focus by hand in MF");
+    }
+
+    /** Half-press: autofocus now (from AF, even when focus is held), and hold focus on success. UI thread. */
+    private void halfPressFocus() {
+        String orig = savedParams.get("focus-mode");
+        if (orig == null || isManualFocus(orig)) return;   // the lens or body is set to MF: the owner focuses
+        if (focusHeld) setParams("focus-mode", orig);
+        afPending = true;
+        final long t0 = System.currentTimeMillis();
+        try {
+            cameraEx.getNormalCamera().autoFocus(new Camera.AutoFocusCallback() {
+                public void onAutoFocus(boolean success, Camera c) {
+                    afPending = false;
+                    out("half-press autofocus " + (success ? "locked" : "failed") + " +" + (System.currentTimeMillis() - t0) + " ms");
+                    if (success) {
+                        focusHeld = true;
+                        setParams("focus-mode", "manual");
+                        showToast("Focus locked");
+                    } else {
+                        focusHeld = false;
+                        showToast("Focus not found: try again, or set the lens to MF and focus by hand");
+                    }
+                }
+            });
+        } catch (Throwable t) { afPending = false; err("autofocus", t); }
     }
 
     private static boolean isManualFocus(String m) {

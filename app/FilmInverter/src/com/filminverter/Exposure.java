@@ -91,6 +91,11 @@ final class Exposure {
                     aperture = a.currentAperture;
                     if (a.currentAvailableMin > 0) apMin = a.currentAvailableMin;
                     if (a.currentAvailableMax > 0) apMax = a.currentAvailableMax;
+                    if (!electronicLens && apMax > apMin && apMin > 100) {   // lens info was empty at start (seen on
+                        electronicLens = true;                              // an adapted A-mount lens), but it reports f/
+                        if (lensName.length() == 0) lensName = "lens f/" + (apMin / 100.0);
+                        host.log("lens: recognized from its aperture range " + apMin + ".." + apMax);
+                    }
                     host.log("aperture " + aperture + " (" + apMin + ".." + apMax + ")");
                     onMoved(F, before, aperture);
                     host.changed();

@@ -4,6 +4,24 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.31.0: hold focus between shots, lens controls layout (2026-12-02)
+
+From the v0.30.0 test below:
+- With an autofocus lens in AF the app focuses once (first shot or a shutter half-press) and then keeps the camera
+  in manual focus for the following shots, so the lens no longer refocuses or hunts at each frame. Half-press
+  focuses again. Settings come back on exit. When autofocus fails the shot is still taken, and the app says to
+  focus by hand.
+- Half-press autofocus works with any autofocus lens, not only with Lens controls on.
+- Lens controls: the "Exposure ›" chip moved to the top row (Minimal and Material layouts); it pushed the color
+  chips off the bottom bar.
+- A lens whose info is empty at start is recognized once it reports its aperture range.
+
+| Test | Result |
+|---|---|
+| Focus holds across shots (autofocus lens in AF) | pending |
+| Half-press refocuses | pending |
+| Lens controls on: color and exposure chips both reachable | pending |
+
 ## v0.30.0: shots with an autofocus lens (2026-12-02)
 
 **Found on the camera (a6500, 0.29, A-mount 50mm F2.8 Macro on an adapter, in AF):** two of three shots saved
@@ -14,8 +32,11 @@ once per start.
 
 | Test | Result |
 |---|---|
-| Shots with an autofocus lens in AF | pending |
-| Shots with a manual lens / MF (unchanged) | pending |
+| Shots with an autofocus lens in AF: every shot saves (8 of 8, RAW+JPEG) | ✅ |
+| Focus settings logged (`focus-mode` auto/manual/dmf, `af-mode` af-a/af-s/af-c, focus hold supported) | ✅ |
+| Switching to manual focus when autofocus fails | ✅ the shot saves, but the lens stays where the failed search left it (out of focus) → v0.31.0 |
+| Lens controls on: the color chips stay on the bar | ❌ the Exposure chip pushed them off → v0.31.0 |
+| Lens recognized | ❌ for part of the session the camera reported no lens info → v0.31.0 |
 
 ## v0.29.4: release APKs signed with one project key (2026-11-24)
 
