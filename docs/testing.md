@@ -15,9 +15,14 @@ its section here is updated as results come in.
 
 | Test | Result |
 |---|---|
-| Focus holds across several shots | pending |
+| Focus holds across several shots (A-mount 50mm F2.8 Macro on an adapter, 4 frames) | ✅ live view stays sharp between shots, and the saved frames are sharp at 100% |
+| No autofocus while the camera closes after a shot (`focus-mode=held` in the log) | ✅ |
+| AF restored after exit | ✅ |
+| Release build shows one theme, no Theme menu item | ✅ (log: "theme Minimal, 1 themes") |
 | Top row with Lens controls on: nothing overlaps | pending |
-| AF restored after exit | pending |
+
+Note: each time the camera is opened again it reports AF on its own (the app's setting doesn't carry over), so
+the app sets manual focus again right after opening. That was enough here.
 
 ## v0.32.0: focus hold fixes (2026-12-02)
 
