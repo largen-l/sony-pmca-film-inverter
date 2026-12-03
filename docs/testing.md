@@ -19,7 +19,7 @@ its section here is updated as results come in.
 | No autofocus while the camera closes after a shot (`focus-mode=held` in the log) | ✅ |
 | AF restored after exit | ✅ |
 | Release build shows one theme, no Theme menu item | ✅ (log: "theme Minimal, 1 themes") |
-| Top row with Lens controls on: nothing overlaps | pending |
+| Top row with Lens controls on: nothing overlaps | ✅ |
 
 Note: each time the camera is opened again it reports AF on its own (the app's setting doesn't carry over), so
 the app sets manual focus again right after opening. That was enough here.
