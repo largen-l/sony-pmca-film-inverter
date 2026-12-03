@@ -151,7 +151,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.33, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.34, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -1829,6 +1829,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void onShutterAction() {
         if (menuOpen) return;
         if (capturing || busy) { showToast("Saving, wait a moment"); return; }
+        if (exposure.bulb()) {                              // the app holds the shutter 2.5 s: a 2.5 s exposure, then
+            showToast("Shutter is on BULB: set a speed first (Exposure › Shutter, or the dial)");   // long-exposure NR
+            return;
+        }
         if (delaySec > 0) {
             capturing = true;
             refreshPills();
@@ -2523,7 +2527,11 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 if (arw.exists() && (best == null || f.lastModified() > best.lastModified())) best = f;
             }
         }
-        if (best == null) { showToast("No RAW+JPEG negative found"); return; }
+        if (best == null) {
+            showToast("No negative to develop: the app's captures are positives already. Shoot in NEG (Center button) "
+                    + "or outside the app, in RAW+JPEG");
+            return;
+        }
         showToast("Developing " + best.getName() + "…");
         try {
             long t0 = System.currentTimeMillis();

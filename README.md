@@ -3,7 +3,7 @@
 In-camera **color negative inversion** for the **Sony a6500**, built as a PlayMemories Camera App (PMCA),
 installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a desktop reference engine.
 
-> Status: **early (0.33)**: inverted live view and in-camera positives work; calibration features are new
+> Status: **early (0.34)**: inverted live view and in-camera positives work; calibration features are new
 > and still being tested on the camera. Not ready for everyday use.
 > Unofficial, not affiliated with Sony. Installing custom apps is at your own risk.
 
@@ -32,7 +32,7 @@ installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a des
 | `docs/` | Plan, checkpoints, API findings |
 | `toolchain*/`, `scans/`, `build/`, `dist/` | Local only (git-ignored) |
 
-## On the camera (0.33)
+## On the camera (0.34)
 
 The app opens straight into **inverted live view**: the camera's own image processor applies an inverted
 tone curve, so live view and captured JPEGs are positives (the RAW stays the untouched negative).
@@ -50,7 +50,8 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   shutter half-press. Aperture moves in A/M mode and shutter speed in S/M (the mode dial is physical; the app
   tells you if a step had no effect). Like the camera's own dials, these settings stay after the app exits.
   With a fully manual lens leave it off; when the app sees an electronic lens it points you to it.
-  *New in 0.13, not yet tested on the camera.*
+  EV only applies in P, A and S (or M with ISO Auto); the shutter stops at 30" (never BULB). First tested in 0.33
+  with an A-mount macro lens on an adapter; 0.34 fixes the shutter control.
 - **Autofocus lenses:** with the camera in AF, the app focuses once (first shot, or a shutter half-press) and then
   holds that focus for the following shots, so the lens doesn't move between frames. To focus again, half-press
   and hold for about a second. If

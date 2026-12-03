@@ -4,6 +4,31 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.34.0: lens controls fixes (2026-12-02)
+
+First test of Lens controls (added in 0.13) on the camera, with v0.33.0 and the A-mount 50mm F2.8 Macro on an
+adapter, mode dial in M:
+
+| Test | Result (v0.33.0) |
+|---|---|
+| f/ steps | ⚠️ moved, but the app often gave up after two steps (the lens reports back slowly) |
+| Shutter steps | ❌ the slider position was computed from 30" instead of 1/4000, so every speed came out negative: the slider stuck, the app said "won't move" while the speed did change, and stepping ran past 30" into BULB (shown as 65535") |
+| Shots on BULB | ❌ the app holds the shutter 2.5 s, so BULB made a 2.5 s exposure plus long-exposure noise reduction: captures took ~10 s instead of ~6 s |
+| ISO steps | ✅ the camera took each value (log readback), including Auto and 51200 |
+| EV steps | ❌ no effect: in M with a fixed ISO the camera ignores exposure compensation |
+| Develop newest frame | "No RAW+JPEG negative found": correct, every frame on the card was an app capture (already a positive), but the message didn't say so |
+| Calibrate film base (Kodak Gold 200) | ❌ "base too bright (clipped)": shot on BULB at the time; to repeat |
+
+Fixed in v0.34.0: the shutter control counts from the fastest speed and stops at 30" (stepping into BULB steps back);
+capture refuses BULB with a message; f/ and shutter step at a slower pace and wait longer for the lens; EV says when
+it can't apply; Develop explains that it needs a negative (NEG mode or a shot outside the app).
+
+| Test | Result |
+|---|---|
+| Shutter slider and steps, no BULB | pending |
+| f/ steps reliably | pending |
+| Calibrate film base (Kodak Gold 200) | pending |
+
 ## v0.33.0: focus stays held through the shot cycle; one theme (2026-12-02)
 
 - After each shot the app closes and reopens the camera (the only way this body saves the next shot). It used to

@@ -55,6 +55,8 @@ final class Exposure {
     private int apSign = +1, ssSign = -1;                           // guesses: increment = larger f-number / faster
     private int target = -1, targetKind = -1, tries, stuck;
     private int lastBefore;
+    private boolean apLearned, ssLearned;                            // increment direction seen once: keep it
+    private static final int BULB = 65535;                           // shutter numerator the camera reports for BULB
 
     Exposure(Host host, Handler ui) { this.host = host; this.ui = ui; }
 
@@ -184,7 +186,7 @@ final class Exposure {
                 return new int[]{max, aperture > 0 ? clamp(thirdsF(aperture, lo), 0, max) : max / 2};
             }
             case SHUTTER: {
-                int max = Math.max(1, ssThirds(ssMaxN, ssMaxD, 30, 1));
+                int max = ssSlowest();                                  // the slider stops at 30", never BULB
                 return new int[]{max, ssD > 0 ? clamp(ssPos(), 0, max) : max / 2};
             }
             case ISO: return new int[]{Math.max(1, isoList.size() - 1), Math.max(0, isoList.indexOf(iso))};
@@ -245,6 +247,7 @@ final class Exposure {
             c.setParameters(p);
             evIdx = c.getParameters().getExposureCompensation();
             host.log("set EV index " + idx + (evIdx != idx ? " (READBACK " + evIdx + ")" : ""));
+            if (evIdx != clamp(idx, evMin, evMax)) host.toast("EV has no effect in M with a fixed ISO: use P, A or S, or ISO Auto");
         } catch (Throwable t) { host.log("set EV " + idx + ": " + t); }
         host.changed();
     }
@@ -255,7 +258,7 @@ final class Exposure {
             if (cam == null || target < 0) return;
             int cur = range(targetKind)[1];
             if (cur == target || tries >= 40) { target = -1; return; }
-            if (stuck >= 2) {
+            if (stuck >= 4) {
                 host.toast(targetKind == F ? "Aperture won't move: set the mode dial to A or M (needs an electronic lens)"
                         : "Shutter won't move: set the mode dial to S or M");
                 target = -1;
@@ -270,23 +273,59 @@ final class Exposure {
                 if (targetKind == F) { if (inc) cam.incrementAperture(); else cam.decrementAperture(); }
                 else { if (inc) cam.incrementShutterSpeed(); else cam.decrementShutterSpeed(); }
             } catch (Throwable t) { host.log("step: " + t); target = -1; return; }
-            ui.postDelayed(this, 180);
+            ui.postDelayed(this, 300);
         }
     };
 
     /** Listener feedback: learn which way increment goes, and that the control is alive. */
     private void onMoved(int kind, int before, int after) {
+        if (kind == SHUTTER && ssN >= BULB && target >= 0 && targetKind == SHUTTER) {
+            // Stepped past 30" into BULB (each shot would then be 2.5 s and much slower): one step back, then stop.
+            target = -1;
+            ui.removeCallbacks(stepper);
+            try { if (ssSign > 0) cam.decrementShutterSpeed(); else cam.incrementShutterSpeed(); } catch (Throwable t) { host.log("leave BULB: " + t); }
+            host.log("shutter reached BULB: stepped back");
+            return;
+        }
         if (kind != targetKind || target < 0 || before == after || before < 0) return;
         stuck = 0;
+        boolean learned = kind == F ? apLearned : ssLearned;
+        if (learned) return;
         int wanted = target > lastBefore ? +1 : -1, got = after > before ? +1 : -1;
         if (wanted != got) {
             if (kind == F) apSign = -apSign; else ssSign = -ssSign;
             host.log((kind == F ? "aperture" : "shutter") + " increment direction learned: sign " + (kind == F ? apSign : ssSign));
         }
+        if (kind == F) apLearned = true; else ssLearned = true;
     }
 
     // ------------------------------------------------------------------ helpers
-    private int ssPos() { return ssD > 0 ? ssThirds(ssN, ssD, ssMinN, ssMinD) : -1; }
+    /**
+     * Shutter position in thirds of a stop from the fastest speed (0 = 1/4000). The camera reports the range as
+     * min 30/1, max 1/4000 (min/max of the number, not of the speed), so take whichever is shorter as the start.
+     * 0.33 measured from 30" and every speed came out negative: the slider was stuck and stepping ran into BULB.
+     */
+    private int ssPos() {
+        if (ssD <= 0) return -1;
+        if (ssN >= BULB) return ssSlowest() + 1;
+        return ssThirds(ssN, ssD, fastN(), fastD());
+    }
+
+    private int ssSlowest() {
+        int sn = slowN(), sd = slowD();
+        return Math.max(1, ssThirds(sn, sd, fastN(), fastD()));
+    }
+
+    private boolean minIsFaster() {
+        return ssMinD > 0 && ssMaxD > 0 && (double) ssMinN / ssMinD < (double) ssMaxN / ssMaxD;
+    }
+    private int fastN() { return ssMinD <= 0 ? 1 : minIsFaster() ? ssMinN : ssMaxN; }
+    private int fastD() { return ssMinD <= 0 ? 4000 : minIsFaster() ? ssMinD : ssMaxD; }
+    private int slowN() { return ssMinD <= 0 ? 30 : minIsFaster() ? ssMaxN : ssMinN; }
+    private int slowD() { return ssMinD <= 0 ? 1 : minIsFaster() ? ssMaxD : ssMinD; }
+
+    /** The shutter is on BULB (set on the camera, or reached by stepping past 30"). */
+    boolean bulb() { return ssN >= BULB; }
 
     /** thirds of a stop from the fastest available speed (n0/d0, default 1/4000) to n/d. */
     private static int ssThirds(int n, int d, int n0, int d0) {
@@ -300,6 +339,7 @@ final class Exposure {
 
     static String shutterLabel(int n, int d) {
         if (n <= 0 || d <= 0) return "–";
+        if (n >= BULB) return "BULB";
         if (n >= d) { double s = (double) n / d; return fmt(s) + "\""; }
         return "1/" + Math.round((double) d / n);
     }
