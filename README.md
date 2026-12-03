@@ -51,7 +51,7 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   tells you if a step had no effect). Like the camera's own dials, these settings stay after the app exits.
   With a fully manual lens leave it off; when the app sees an electronic lens it points you to it.
   EV only applies in P, A and S (or M with ISO Auto); the shutter stops at 30" (never BULB). First tested in 0.33
-  with an A-mount macro lens on an adapter; 0.34 fixes the shutter control.
+  with an A-mount macro lens on an LA-EA2 adapter; 0.34 fixes the shutter control.
 - **Autofocus lenses:** with the camera in AF, the app focuses once (first shot, or a shutter half-press) and then
   holds that focus for the following shots, so the lens doesn't move between frames. To focus again, half-press
   and hold for about a second. If

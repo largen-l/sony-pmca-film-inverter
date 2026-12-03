@@ -6,7 +6,7 @@ its section here is updated as results come in.
 
 ## v0.35.0: wait for an adapted lens before each shot (2026-12-02)
 
-**Found on the camera (v0.34.0, Kodak Ektacolor Pro 160 base calibration, A-mount 50mm F2.8 Macro on an adapter):**
+**Found on the camera (v0.34.0, Kodak Ektacolor Pro 160 base calibration, A-mount 50mm F2.8 Macro on an LA-EA2 adapter):**
 the calibration never settled, and one run failed with "base too bright". Every second measurement shot was pure
 white (255 255 255) while the others read ~120. The log shows why: after the app opens the camera again (after
 every shot), the adapted lens often doesn't answer for ~10 s ("no lens info", aperture 0). A shot in that window is
@@ -64,7 +64,7 @@ it can't apply; Develop explains that it needs a negative (NEG mode or a shot ou
 
 | Test | Result |
 |---|---|
-| Focus holds across several shots (A-mount 50mm F2.8 Macro on an adapter, 4 frames) | ✅ live view stays sharp between shots, and the saved frames are sharp at 100% |
+| Focus holds across several shots (A-mount 50mm F2.8 Macro on an LA-EA2 adapter, 4 frames) | ✅ live view stays sharp between shots, and the saved frames are sharp at 100% |
 | No autofocus while the camera closes after a shot (`focus-mode=held` in the log) | ✅ |
 | AF restored after exit | ✅ |
 | Release build shows one theme, no Theme menu item | ✅ (log: "theme Minimal, 1 themes") |
@@ -107,7 +107,7 @@ From the v0.30.0 test below:
 
 ## v0.30.0: shots with an autofocus lens (2026-12-02)
 
-**Found on the camera (a6500, 0.29, A-mount 50mm F2.8 Macro on an adapter, in AF):** two of three shots saved
+**Found on the camera (a6500, 0.29, A-mount 50mm F2.8 Macro on an LA-EA2 adapter, in AF):** two of three shots saved
 nothing. The camera tried to focus at each shot and, with no focus found on the film, never released. Now the
 app focuses first and waits for the answer; if focus fails, that shot is taken in manual focus (the lens stays
 where autofocus left it, and the setting is restored after the shot). The camera's focus settings are logged
