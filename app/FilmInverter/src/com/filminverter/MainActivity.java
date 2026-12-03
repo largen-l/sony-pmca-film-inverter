@@ -109,13 +109,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private final Map<String, String> savedParams = new LinkedHashMap<String, String>();
     private boolean paramsChanged;
     private volatile boolean capturing;
+    private boolean focusLogged;
     private long lastCurveAt;
     private boolean curvePending;
     private static final long CURVE_MIN_MS = 150;
     private static final String[] SAVED_KEYS = {
         "whitebalance", "color-temperture-white-balance", "white-balance-shift-mode", "white-balance-shift-lb",
         "white-balance-shift-cc", "rgb-matrix-mode", "rgb-matrix", "storage-fmt", "picture-size", "jpeg-quality",
-        "silent-shutter-mode",
+        "silent-shutter-mode", "focus-mode",
     };
 
     // ================================================================== lifecycle
@@ -138,7 +139,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.29, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.30, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -1666,6 +1667,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             live = true;
             applyCurve();
             exposure.attach(cameraEx, lensControls);        // off: only reads the lens info (for the hint below)
+            if (exposure.electronicLens() && !focusLogged) { focusLogged = true; logFocusSettings(p); }
             if (!lensControls && exposure.electronicLens() && !lensHintShown) {
                 lensHintShown = true;
                 showToast("Electronic lens found (" + exposure.lensName() + "): Menu › Lens controls");
@@ -1878,6 +1880,56 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } catch (Throwable t) { return "error " + t; }
     }
 
+    /** Logs the body's focus settings once per app start (an autofocus lens is fitted), to learn their names. */
+    private void logFocusSettings(Camera.Parameters p) {
+        StringBuilder s = new StringBuilder("focus settings:");
+        for (String kv : p.flatten().split(";")) {
+            String k = kv.toLowerCase(Locale.US);
+            if (k.contains("focus") || k.contains("priority") || k.startsWith("af-") || k.contains("-af")) s.append(' ').append(kv).append(';');
+        }
+        out(s.toString());
+    }
+
+    /**
+     * With an autofocus lens in AF the camera only releases once focus is found, and on film (flat, low contrast, close
+     * up) it often isn't: 0.29 then saved nothing. So focus first and wait for the answer; if focus fails, switch this
+     * shot to manual focus (lens stays where AF left it; the setting comes back with the others after the shot).
+     */
+    private void focusBeforeShot(final long t0) throws InterruptedException {
+        if (cameraEx == null || !exposure.electronicLens()) return;
+        String mode, modes;
+        try {
+            Camera.Parameters p = cameraEx.getNormalCamera().getParameters();
+            mode = p.get("focus-mode");
+            modes = p.get("focus-mode-values");
+        } catch (Throwable t) { err("read focus mode", t); return; }
+        if (mode == null || isManualFocus(mode)) return;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] ok = new boolean[1];
+        ui.post(new Runnable() { public void run() {
+            try {
+                if (cameraEx == null) { done.countDown(); return; }
+                cameraEx.getNormalCamera().autoFocus(new Camera.AutoFocusCallback() {
+                    public void onAutoFocus(boolean success, Camera c) { ok[0] = success; done.countDown(); }
+                });
+            } catch (Throwable t) { err("autofocus", t); done.countDown(); }
+        } });
+        boolean answered = done.await(4000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        out("  autofocus (" + mode + ") " + (!answered ? "no answer" : ok[0] ? "locked" : "failed")
+                + " +" + (System.currentTimeMillis() - t0) + " ms");
+        if (answered && ok[0]) return;
+        String manual = null;
+        if (modes != null) for (String m : modes.split(",")) if (m.trim().equalsIgnoreCase("manual") || m.trim().equalsIgnoreCase("mf")) { manual = m.trim(); break; }
+        if (manual == null) { out("  no manual focus mode in [" + modes + "]: the camera may not release"); return; }
+        setParams("focus-mode", manual);
+        showToast("Focus not found: shot taken with manual focus");
+    }
+
+    private static boolean isManualFocus(String m) {
+        String k = m.toLowerCase(Locale.US);
+        return k.equals("manual") || k.equals("mf") || k.equals("fixed") || k.equals("infinity");
+    }
+
     /** Result of one shot: the JPEG and the ARW it wrote, each null if none appeared. */
     private static final class ShotResult { File file, raw; }
 
@@ -1896,6 +1948,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         final ShotResult r = new ShotResult();
         final long t0 = System.currentTimeMillis();
         final Throwable[] fail = new Throwable[1];
+        focusBeforeShot(t0);
         ui.post(new Runnable() { public void run() {
             try {
                 if (cameraEx == null) throw new IllegalStateException("closed");

@@ -3,7 +3,7 @@
 In-camera **color negative inversion** for the **Sony a6500**, built as a PlayMemories Camera App (PMCA),
 installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a desktop reference engine.
 
-> Status: **early (0.29)**: inverted live view and in-camera positives work; calibration features are new
+> Status: **early (0.30)**: inverted live view and in-camera positives work; calibration features are new
 > and still being tested on the camera. Not ready for everyday use.
 > Unofficial, not affiliated with Sony. Installing custom apps is at your own risk.
 
@@ -32,7 +32,7 @@ installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a des
 | `docs/` | Plan, checkpoints, API findings |
 | `toolchain*/`, `scans/`, `build/`, `dist/` | Local only (git-ignored) |
 
-## On the camera (0.29)
+## On the camera (0.30)
 
 The app opens straight into **inverted live view**: the camera's own image processor applies an inverted
 tone curve, so live view and captured JPEGs are positives (the RAW stays the untouched negative).
@@ -51,6 +51,8 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   tells you if a step had no effect). Like the camera's own dials, these settings stay after the app exits.
   With a fully manual lens leave it off; when the app sees an electronic lens it points you to it.
   *New in 0.13, not yet tested on the camera.*
+- **Autofocus lenses:** with the camera in AF, the app focuses before each shot; if focus can't be found (common on
+  flat film), that shot is taken with manual focus instead of not at all. Manual focus (lens or menu) skips this.
 - Every shot takes about 6 s: the camera saves only one shot per live-view session, so the app closes and reopens
   the camera after each one. Measurement shots (calibration: usually 2) are small JPEGs listed in `FILMINV/MEASURE.TXT`.
 - **Save** (Menu): RAW+JPEG, JPEG only, or RAW only (review then uses the preview inside the ARW).

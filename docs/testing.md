@@ -4,6 +4,19 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.30.0: shots with an autofocus lens (2026-12-02)
+
+**Found on the camera (a6500, 0.29, A-mount 50mm F2.8 Macro on an adapter, in AF):** two of three shots saved
+nothing. The camera tried to focus at each shot and, with no focus found on the film, never released. Now the
+app focuses first and waits for the answer; if focus fails, that shot is taken in manual focus (the lens stays
+where autofocus left it, and the setting is restored after the shot). The camera's focus settings are logged
+once per start.
+
+| Test | Result |
+|---|---|
+| Shots with an autofocus lens in AF | pending |
+| Shots with a manual lens / MF (unchanged) | pending |
+
 ## v0.29.4: release APKs signed with one project key (2026-11-24)
 
 **Found while testing camera installs from Linux ARM64:** the install from the Debian 13 arm64 VM (camera
@@ -37,7 +50,8 @@ arm64 VM completes, including the Sony-PMCA-RE packages ✅.
 
 The app's log and the "measured" date of saved films were 6 hours behind the camera's own clock (the
 camera's time-zone offset, applied twice). Now they use the camera's local clock, as on its file times.
-**Camera test pending.**
+**Tested on the camera (2026-12-02):** the log's time for a capture matches that JPEG's file time on the card
+to the second ✅.
 
 ## v0.28 on the camera (a6500, 2026-11-24)
 
