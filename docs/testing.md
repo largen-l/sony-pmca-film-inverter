@@ -4,6 +4,24 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.35.0: wait for an adapted lens before each shot (2026-12-02)
+
+**Found on the camera (v0.34.0, Kodak Ektacolor Pro 160 base calibration, A-mount 50mm F2.8 Macro on an adapter):**
+the calibration never settled, and one run failed with "base too bright". Every second measurement shot was pure
+white (255 255 255) while the others read ~120. The log shows why: after the app opens the camera again (after
+every shot), the adapted lens often doesn't answer for ~10 s ("no lens info", aperture 0). A shot in that window is
+taken wide open (f/2.8 instead of f/10), about 3½ stops brighter.
+
+Fixed: once an electronic lens has answered in a session, each shot first waits (up to 15 s) for the lens to answer
+again; if it doesn't, the shot is taken anyway with a message to check the lens and adapter contacts. Also: the
+"EV has no effect" message shows once per session instead of on every step.
+
+| Test | Result |
+|---|---|
+| Calibrate film base (Ektacolor Pro 160) settles with the adapted lens | pending |
+| Shots with the adapted lens: none overexposed after the camera reopens | pending |
+| EV message shows once | pending |
+
 ## v0.34.0: lens controls fixes (2026-12-02)
 
 First test of Lens controls (added in 0.13) on the camera, with v0.33.0 and the A-mount 50mm F2.8 Macro on an

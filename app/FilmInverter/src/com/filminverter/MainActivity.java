@@ -151,7 +151,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.34, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        out("=== Film Inverter 0.35, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -1912,6 +1912,23 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } catch (Throwable t) { return "error " + t; }
     }
 
+    /** Before a shot: if an electronic lens was seen this session, wait (up to 15 s) until it answers again. */
+    private void waitForLens(long t0) throws InterruptedException {
+        if (cameraEx == null || !exposure.lensSeen() || exposure.lensAnswering(cameraEx)) return;
+        showToast("Waiting for the lens…");
+        long end = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(300);
+            if (cameraEx == null) return;
+            if (exposure.lensAnswering(cameraEx)) {
+                out("  lens answered after +" + (System.currentTimeMillis() - t0) + " ms");
+                return;
+            }
+        }
+        out("  lens did not answer in 15 s: shot taken anyway");
+        showToast("Lens not answering: shot taken anyway (check the lens and adapter contacts)");
+    }
+
     /** Logs the body's focus settings once per app start (an autofocus lens is fitted), to learn their names. */
     private void logFocusSettings(Camera.Parameters p) {
         StringBuilder s = new StringBuilder("focus settings:");
@@ -2013,6 +2030,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         final ShotResult r = new ShotResult();
         final long t0 = System.currentTimeMillis();
         final Throwable[] fail = new Throwable[1];
+        waitForLens(t0);
         focusBeforeShot(t0);
         ui.post(new Runnable() { public void run() {
             try {

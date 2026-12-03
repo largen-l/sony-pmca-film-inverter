@@ -55,7 +55,9 @@ final class Exposure {
     private int apSign = +1, ssSign = -1;                           // guesses: increment = larger f-number / faster
     private int target = -1, targetKind = -1, tries, stuck;
     private int lastBefore;
-    private boolean apLearned, ssLearned;                            // increment direction seen once: keep it
+    private boolean apLearned, ssLearned;
+    private boolean lensSeen;                                        // an electronic lens answered this session
+    private boolean evToastShown;                            // increment direction seen once: keep it
     private static final int BULB = 65535;                           // shutter numerator the camera reports for BULB
 
     Exposure(Host host, Handler ui) { this.host = host; this.ui = ui; }
@@ -73,6 +75,7 @@ final class Exposure {
             if (li != null) {
                 lensName = li.LensName == null ? "" : li.LensName.trim();
                 electronicLens = lensName.length() > 0 && !"other".equals(li.LensType);
+                if (electronicLens) lensSeen = true;
                 host.log("lens: name='" + li.LensName + "' type=" + li.LensType + " id=" + li.LensId + " ver=" + li.LensVersion
                         + " fixedAperture=" + li.FixedAperture
                         + (li.MinFValue != null ? " minF=" + li.MinFValue.wide + "/" + li.MinFValue.tele : "")
@@ -95,6 +98,7 @@ final class Exposure {
                     if (a.currentAvailableMax > 0) apMax = a.currentAvailableMax;
                     if (!electronicLens && apMax > apMin && apMin > 100) {   // lens info was empty at start (seen on
                         electronicLens = true;                              // an adapted A-mount lens), but it reports f/
+                        lensSeen = true;
                         if (lensName.length() == 0) lensName = "lens f/" + (apMin / 100.0);
                         host.log("lens: recognized from its aperture range " + apMin + ".." + apMax);
                     }
@@ -162,6 +166,27 @@ final class Exposure {
     }
 
     // ------------------------------------------------------------------ queries
+    /** An electronic lens answered at some point this session (it may not be answering right now). */
+    boolean lensSeen() { return lensSeen; }
+
+    /**
+     * Is the lens answering right now? After the camera is opened again, an adapted A-mount lens can stay silent for
+     * ~10 s (no lens info, aperture 0); a shot then is taken wide open, several stops too bright (seen in calibration:
+     * every second measurement clipped). Marks the lens electronic again when it answers.
+     */
+    boolean lensAnswering(CameraEx c) {
+        try {
+            CameraEx.LensInfo li = c.getLensInfo();
+            if (li != null && li.LensName != null && li.LensName.trim().length() > 0) { electronicLens = true; return true; }
+        } catch (Throwable ignored) {}
+        try {
+            int a = c.createParametersModifier(c.getNormalCamera().getParameters()).getAperture();
+            if (a > 100) { electronicLens = true; return true; }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+
     boolean electronicLens() { return electronicLens; }
     String lensName() { return lensName; }
 
@@ -247,7 +272,7 @@ final class Exposure {
             c.setParameters(p);
             evIdx = c.getParameters().getExposureCompensation();
             host.log("set EV index " + idx + (evIdx != idx ? " (READBACK " + evIdx + ")" : ""));
-            if (evIdx != clamp(idx, evMin, evMax)) host.toast("EV has no effect in M with a fixed ISO: use P, A or S, or ISO Auto");
+            if (evIdx != clamp(idx, evMin, evMax) && !evToastShown && (evToastShown = true)) host.toast("EV has no effect in M with a fixed ISO: use P, A or S, or ISO Auto");
         } catch (Throwable t) { host.log("set EV " + idx + ": " + t); }
         host.changed();
     }
