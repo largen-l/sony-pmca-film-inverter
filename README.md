@@ -3,7 +3,7 @@
 In-camera **color negative inversion** for the **Sony a6500**, built as a PlayMemories Camera App (PMCA),
 installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a desktop reference engine.
 
-> Status: **early (0.31)**: inverted live view and in-camera positives work; calibration features are new
+> Status: **early (0.32)**: inverted live view and in-camera positives work; calibration features are new
 > and still being tested on the camera. Not ready for everyday use.
 > Unofficial, not affiliated with Sony. Installing custom apps is at your own risk.
 
@@ -32,7 +32,7 @@ installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a des
 | `docs/` | Plan, checkpoints, API findings |
 | `toolchain*/`, `scans/`, `build/`, `dist/` | Local only (git-ignored) |
 
-## On the camera (0.31)
+## On the camera (0.32)
 
 The app opens straight into **inverted live view**: the camera's own image processor applies an inverted
 tone curve, so live view and captured JPEGs are positives (the RAW stays the untouched negative).
@@ -52,7 +52,8 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   With a fully manual lens leave it off; when the app sees an electronic lens it points you to it.
   *New in 0.13, not yet tested on the camera.*
 - **Autofocus lenses:** with the camera in AF, the app focuses once (first shot, or a shutter half-press) and then
-  holds that focus for the following shots, so the lens doesn't move between frames. Half-press to focus again. If
+  holds that focus for the following shots, so the lens doesn't move between frames. To focus again, half-press
+  and hold for about a second. If
   focus can't be found (common on flat film), the shot is still taken; set the lens to MF and focus by hand then.
   With the lens or the camera set to MF, the app never touches focus.
 - Every shot takes about 6 s: the camera saves only one shot per live-view session, so the app closes and reopens

@@ -4,6 +4,17 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.32.0: focus hold fixes (2026-12-02)
+
+Only the first answer to each autofocus counts, one autofocus per half-press (the body sends several key-downs),
+none during a capture. With focus held, a half-press refocuses only when held about a second without shooting, so
+a normal shutter press keeps the focus. A failed refocus keeps the earlier focus.
+
+| Test | Result |
+|---|---|
+| Focus holds across several shots | pending |
+| Long half-press refocuses; a normal shutter press doesn't | pending |
+
 ## v0.31.0: hold focus between shots, lens controls layout (2026-12-02)
 
 From the v0.30.0 test below:
@@ -18,8 +29,10 @@ From the v0.30.0 test below:
 
 | Test | Result |
 |---|---|
-| Focus holds across shots (autofocus lens in AF) | pending |
-| Half-press refocuses | pending |
+| First focus locks and the shot is sharp | ✅ |
+| Focus holds across shots (autofocus lens in AF) | ❌ the camera answers one autofocus twice ("locked", then "failed"), and the second answer dropped the hold → v0.32.0 |
+| Half-press refocuses | ❌ a full shutter press starts with a half-press, so every shot refocused → v0.32.0 |
+| Lens recognized at every start | ✅ |
 | Lens controls on: color and exposure chips both reachable | pending |
 
 ## v0.30.0: shots with an autofocus lens (2026-12-02)
