@@ -25,9 +25,14 @@ it can't apply; Develop explains that it needs a negative (NEG mode or a shot ou
 
 | Test | Result |
 |---|---|
-| Shutter slider and steps, no BULB | pending |
-| f/ steps reliably | pending |
-| Calibrate film base (Kodak Gold 200) | pending |
+| Shutter slider and steps, no BULB | ✅ 1/1000 to 4/5", both directions, no false "won't move" |
+| f/ steps reliably | ✅ f/4 to f/20, both directions |
+| Lens recognized again after the lens info dropped out mid-session | ✅ "recognized from its aperture range" |
+| EV in M with a fixed ISO | ✅ says it has no effect (⚠️ the message repeats on every step) |
+| Captures back to ~6 s | ✅ |
+| Develop newest frame (a frame shot in NEG) | ✅ positive saved to FILMINV/, edge -0.69° |
+| Calibrate film base (Kodak Gold 200) | ✅ neutral in 2 shots: 2800 K, G1, saved as a new film "Film 2" (rename in FILMS.TXT). A repeat run ended "close (check)", 3%/7% off |
+| Check alignment | ✅ tilt 0.61° |
 
 ## v0.33.0: focus stays held through the shot cycle; one theme (2026-12-02)
 
