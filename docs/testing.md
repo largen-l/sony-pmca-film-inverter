@@ -33,6 +33,7 @@ it can't apply; Develop explains that it needs a negative (NEG mode or a shot ou
 | Develop newest frame (a frame shot in NEG) | ✅ positive saved to FILMINV/, edge -0.69° |
 | Calibrate film base (Kodak Gold 200) | ✅ neutral in 2 shots: 2800 K, G1, saved as a new film "Film 2" (rename in FILMS.TXT). A repeat run ended "close (check)", 3%/7% off |
 | Check alignment | ✅ tilt 0.61° |
+| Desktop tool `card find` / `card logs` on Linux ARM64 (Debian 13 VM, camera in Mass Storage, card mounted under /mnt) | ✅ found the card, copied the log and FILMINV (12 files) |
 
 ## v0.33.0: focus stays held through the shot cycle; one theme (2026-12-02)
 

@@ -118,7 +118,7 @@ Project key certificate, SHA-256 (check with `keytool -printcert -jarfile FilmIn
 | GUI opens | ✅ (screenshots checked) + CI | ✅ CI | ❓ | ✅ CI (virtual display) | ✅ Debian 13 VM (virtual display) | ❓ | ❓ |
 | Toolchain setup + app build | ✅ | ❓ | ❓ | ✅ CI (Ubuntu 22.04) | ✅ Debian 13 VM (distro aapt/zipalign/adb) | ❓ | ❓ |
 | Install on the camera | ✅ (pmca-console, Proxmox VM USB passthrough) | ❓ | ❓ | ❓ | ✅ Debian 13 VM (Proxmox USB port passthrough) | ❓ | ❓ |
-| Card detection / logs | ✅ code path, ❓ with the new tool | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ |
+| Card detection / logs | ✅ code path, ❓ with the new tool | ❓ | ❓ | ❓ | ✅ Debian 13 VM (card mounted under /mnt) | ❓ | ❓ |
 
 Details per release: [docs/testing.md](docs/testing.md).
 ✅ tested (CI = the GitHub Actions workflow `.github/workflows/tool.yml`, all green on 2026-11-20) ·
