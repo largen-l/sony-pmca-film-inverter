@@ -166,7 +166,9 @@ class App:
             args.append("--per-frame-levels")
 
         def run():
-            develop.develop(args, self.log)
+            rc = develop.develop(args, self.log)
+            if rc:
+                raise RuntimeError(f"develop stopped (exit code {rc}); see the messages above")
             out = Path(d) / "positives"
             if out.exists():
                 platforms.open_path(out)

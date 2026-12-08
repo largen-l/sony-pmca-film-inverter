@@ -36,6 +36,16 @@ def fetch(url: str, dest: Path, log: Log, user_agent: Optional[str] = None) -> P
             if step and done >= mark:
                 log(f"    {done * 100 // total}%")
                 mark += step
+    bad = ""
+    if total and done != total:                     # an early close can end read() without an error
+        bad = f"incomplete download of {url}: {done}/{total} bytes"
+    elif dest.suffix.lower() in (".zip", ".apk", ".jar") and not zipfile.is_zipfile(part):
+        bad = f"{url} did not return a zip archive (an HTML page?)"
+    elif dest.name.lower().endswith((".tar.gz", ".tgz")) and not tarfile.is_tarfile(part):
+        bad = f"{url} did not return a tar archive (an HTML page?)"
+    if bad:
+        part.unlink()
+        raise RuntimeError(bad + "; run the command again to retry")
     part.replace(dest)
     return dest
 
@@ -49,16 +59,21 @@ def extract(archive: Path, dest: Path, log: Log) -> Path:
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
-    if archive.suffix.lower() == ".zip":
-        with zipfile.ZipFile(archive) as z:
-            for info in z.infolist():
-                z.extract(info, tmp)
-                mode = info.external_attr >> 16           # keep executable bits (zip from Unix hosts)
-                if mode & 0o111:
-                    (tmp / info.filename).chmod(mode & 0o777)
-    else:
-        with tarfile.open(archive) as t:
-            t.extractall(tmp)
+    try:
+        if archive.suffix.lower() == ".zip":
+            with zipfile.ZipFile(archive) as z:
+                for info in z.infolist():
+                    z.extract(info, tmp)
+                    mode = info.external_attr >> 16           # keep executable bits (zip from Unix hosts)
+                    if mode & 0o111:
+                        (tmp / info.filename).chmod(mode & 0o777)
+        else:
+            with tarfile.open(archive) as t:
+                t.extractall(tmp)
+    except (zipfile.BadZipFile, tarfile.TarError, EOFError) as e:   # a damaged cached download: fetch it again
+        shutil.rmtree(tmp, ignore_errors=True)
+        archive.unlink()
+        raise RuntimeError(f"{archive.name} is damaged ({e}); deleted it, run the command again to download it again")
     items = list(tmp.iterdir())
     if len(items) == 1 and items[0].is_dir():
         items[0].replace(dest)

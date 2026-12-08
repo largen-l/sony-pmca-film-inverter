@@ -29,7 +29,10 @@ def doctor(_args=None) -> int:
             __import__(mod)
             item(True, label)
         except ImportError:
-            item(mod == "rawpy", label, "pip install numpy pillow rawpy")
+            if mod == "rawpy":                        # optional: say it's missing without failing the check
+                log(f"  [--] {label}: not installed\n        fix: pip install rawpy")
+            else:
+                item(False, label, "pip install numpy pillow rawpy")
     try:
         import tkinter  # noqa: F401
         item(True, "Tk (GUI)")
@@ -37,23 +40,39 @@ def doctor(_args=None) -> int:
         item(False, "Tk (GUI)", platforms.install_hint("tk"))
     if platforms.OS != "windows":
         item(platforms.have_libusb(), "libusb (camera install)", platforms.install_hint("libusb"))
-    try:
-        cfg = toolchain.load_config()
+    cfg = toolchain.read_config()
+    if "pmca" in cfg:
+        log("  [ok] camera installer (pmca)")
+    else:
+        log("  [--] camera installer (pmca): fetched on the first install")
+    if "java_home" in cfg:
         missing = [k for k in ("java_home", "build_tools", "android_jar", "jasmin")
-                   if not Path(cfg[k]).exists()]
+                   if k not in cfg or not Path(cfg[k]).exists()]
         item(not missing, "toolchain (setup done)" + (f": missing {missing}" if missing else ""), "filminverter setup")
-    except RuntimeError:
+    else:
         item(False, "toolchain (only needed to build the app)", "filminverter setup")
     cards = camera.find_cards()
     log(f"  [..] camera card: {', '.join(map(str, cards)) if cards else 'not mounted (connect in Mass Storage mode)'}")
     if platforms.OS == "linux":
-        rule = Path("/etc/udev/rules.d/99-sony-camera.rules")
-        item(rule.exists(), "udev rule for camera USB access", "filminverter udev")
+        try:
+            current = Path(camera.UDEV_RULE).read_text() == camera.udev_rule_text()
+        except OSError:
+            current = False
+        item(current, "udev rule for camera USB access (installed and current)", "filminverter udev")
     log("all good" if ok else "some items need attention (see fix lines)")
     return 0 if ok else 1
 
 
 def main(argv=None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args and args[0] == "develop":     # all of it goes to invert_roll (argparse REMAINDER misses leading options)
+        try:
+            return develop.develop(args[1:])
+        except KeyboardInterrupt:
+            return 130
+        except Exception as e:                                      # noqa: BLE001  (show a clean message)
+            log(f"error: {e}")
+            return 1
     ap = argparse.ArgumentParser(prog="filminverter", description="Film Inverter: camera app tool + desktop engine")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
@@ -102,7 +121,7 @@ def main(argv=None) -> int:
             if apk is None:
                 raise RuntimeError("no APK given and no build found: run `filminverter build` or use --latest")
             camera.install(apk, log, adb=a.adb)
-        elif a.cmd == "develop":
+        elif a.cmd == "develop":                                    # handled above; kept for --help
             return develop.develop(a.rest)
         elif a.cmd == "card":
             cards = camera.find_cards()

@@ -30,11 +30,11 @@ def latest_release_apk(log) -> Path:
 def install(apk: Path, log, adb: bool = False) -> None:
     """Install via Sony-PMCA-RE (camera in Mass Storage USB mode), retrying once when the camera re-enumerates
     slowly (through a VM's USB passthrough the first attempt times out)."""
-    cfg = toolchain.load_config()
     apk = Path(apk).resolve()
     if not apk.exists():
         raise RuntimeError(f"APK not found: {apk}")
     if adb:
+        cfg = toolchain.load_config()
         r = subprocess.run([cfg["adb"], "install", "-r", str(apk)], capture_output=True, text=True)
         log((r.stdout + r.stderr).strip())
         if r.returncode != 0:
@@ -42,6 +42,9 @@ def install(apk: Path, log, adb: bool = False) -> None:
         return
     if OS != "windows" and not platforms.have_libusb():
         raise RuntimeError("libusb is missing: " + platforms.install_hint("libusb"))
+    cfg = toolchain.read_config()
+    if "pmca" not in cfg:                             # installing needs only Sony-PMCA-RE, not the build toolchain
+        cfg = toolchain.ensure_pmca(log)
     log("Camera: Menu > Setup > USB Connection = Mass Storage, then connect USB.")
     out = ""
     for attempt in (1, 2):
@@ -116,13 +119,18 @@ def fetch_logs(card: Path, log, dest: Optional[Path] = None) -> Path:
     return dest
 
 
+UDEV_RULE = "/etc/udev/rules.d/99-sony-camera.rules"
+
+
 def udev_rule_text() -> str:
-    return 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", MODE="0666"\n'
+    """Sony USB devices, but only for the user logged in at the seat (systemd-logind's uaccess tag), not for
+    every account and service on the machine (the old MODE="0666")."""
+    return 'SUBSYSTEM=="usb", ATTR{idVendor}=="054c", TAG+="uaccess"\n'
 
 
 def udev_instructions() -> str:
-    return ("One-time USB permission for Sony cameras (Linux):\n"
-            "  echo 'SUBSYSTEM==\"usb\", ATTR{idVendor}==\"054c\", MODE=\"0666\"' | "
-            "sudo tee /etc/udev/rules.d/99-sony-camera.rules\n"
+    return ("One-time USB permission for Sony cameras (Linux, logged-in user only):\n"
+            f"  echo '{udev_rule_text().strip()}' | sudo tee {UDEV_RULE}\n"
             "  sudo udevadm control --reload-rules\n"
-            "then unplug and replug the camera.")
+            "then unplug and replug the camera. (Without systemd-logind, e.g. over SSH only, run the install "
+            "with sudo instead.)")

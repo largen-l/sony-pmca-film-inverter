@@ -115,7 +115,8 @@ test 0.12 on the camera (calibration loop), keep the README test matrix current,
    launch the app, press the center button for the preview probe, then send back `FIPROBE.TXT` and
    `DCIM/FITEST/*_POS.JPG`, and say whether the positive appears in the camera's playback.
 6. **CHECKPOINT (owner):** point to the Multiple Exposure APK (and any "live view grading" style app)
-   from the archive; run `tools\decompile.ps1`. Summaries land in `docs/api-usage/`. Look for how
+   from the archive; run `tool/run.py decompile <apk>`. The raw summary quotes Sony code, so it stays in
+   `toolchain/decompiled/<name>/SUMMARY.txt`; hand-written notes go in `docs/api-usage/`. Look for how
    live view is blended or graded (gamma tables / matrix / blend modes). The lead to verify:
    up209d/open-memories-app-ai claims "live-view-grading: gamma tables and an RGB matrix" and
    "double-exposure: seven blend modes with live-view overlay". That repo is AI-generated and has at
@@ -129,7 +130,7 @@ test 0.12 on the camera (calibration loop), keep the README test matrix current,
 
 - **Never modify or delete ARW/JPG originals on the card.** Outputs are new files only.
 - Never commit Sony code or decompiled output. It stays in `toolchain/` (git-ignored). Only
-  summaries/notes in `docs/api-usage/`.
+  hand-written notes in `docs/api-usage/`.
 - Java source level 8 (d8 desugars for API 10); no AndroidX, no lambdas needed for clarity; keep
   `NegEngine.java` free of Android imports so it stays desktop-testable.
 - Keep `negengine.py` and `NegEngine.java` behaviorally identical; re-run the desktop comparison

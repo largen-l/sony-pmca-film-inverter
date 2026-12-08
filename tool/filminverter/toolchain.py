@@ -18,19 +18,59 @@ from .platforms import ARCH, EXE, OS
 
 CMDLINE_TOOLS = "11076708"   # if dl.google.com ever 404s, take the current number from developer.android.com/studio
 SDK_PACKAGES = ["platforms;android-10", "platforms;android-16", "build-tools;30.0.3", "platform-tools"]
-REF_REPOS = ["ma1co/OpenMemories-Framework", "ma1co/PMCADemo", "ma1co/OpenMemories-Tweak",
-             "ma1co/Sony-PMCA-RE", "voxivoid/recipe-lab-sony-pmca"]
+# Pinned commits: OpenMemories-Framework is compiled into the APK, so an upstream push must not change a release
+# unreviewed. To update, put a newer commit SHA here (setup then fetches it again; CI's cache key is this file).
+REF_REPOS = {"ma1co/OpenMemories-Framework": "f8df3504d8684433a331ee869e64f67cc8be9730",
+             "ma1co/PMCADemo": "12f34e49d48a1d9496ea3c2792911867ea4c985b",
+             "ma1co/OpenMemories-Tweak": "d1acfe8dba7e8cfb1d6faf69549adfbf090dca09",
+             "ma1co/Sony-PMCA-RE": "a82f5baaa8e9c3d9f28f94699e860fb2e48cc8e0",
+             "voxivoid/recipe-lab-sony-pmca": "22829cfda6cc295e1199b5c9efcac6f457d46800"}
 
 
 def config_path() -> Path:
     return platforms.toolchain_dir() / "toolchain.json"
 
 
-def load_config() -> dict:
+def read_config() -> dict:
+    """toolchain.json as far as it exists ({} before setup; only the camera installer after ensure_pmca)."""
     p = config_path()
-    if not p.exists():
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def load_config() -> dict:
+    """The full build toolchain written by setup."""
+    cfg = read_config()
+    if "java_home" not in cfg:
         raise RuntimeError("toolchain not set up yet: run `filminverter setup` first")
-    return json.loads(p.read_text())
+    return cfg
+
+
+def ensure_pmca(log) -> dict:
+    """Get only the camera installer (Sony-PMCA-RE), so installing a released APK doesn't need the ~1 GB build
+    toolchain. Merges "pmca"/"pmca_cwd" into toolchain.json and returns the config."""
+    tc = platforms.toolchain_dir()
+    dl = tc / "downloads"
+    dl.mkdir(parents=True, exist_ok=True)
+    src = tc / "src"
+    log("== Sony-PMCA-RE (camera installer)")
+    if OS == "linux":                                 # runs from source there
+        _fetch_ref("ma1co/Sony-PMCA-RE", REF_REPOS["ma1co/Sony-PMCA-RE"], src, dl, log)
+    pmca_cmd, pmca_cwd = _setup_pmca(tc, dl, src, log)
+    cfg = read_config()
+    cfg.update({"pmca": pmca_cmd, "pmca_cwd": pmca_cwd})
+    config_path().write_text(json.dumps(cfg, indent=2))
+    return cfg
+
+
+def _fetch_ref(repo: str, sha: str, src: Path, dl: Path, log) -> None:
+    name = repo.split("/")[1]
+    pin = src / name / ".pinned-commit"
+    if (src / name).exists() and not (pin.exists() and pin.read_text().strip() == sha):
+        shutil.rmtree(src / name)                     # unpinned (older setup) or another pin: fetch the pinned one
+    if not (src / name).exists():
+        z = download.fetch(f"https://github.com/{repo}/archive/{sha}.zip", dl / f"{name}-{sha[:12]}.zip", log)
+        download.extract(z, src / name, log)
+        pin.write_text(sha + "\n")
 
 
 def java_env(cfg: dict) -> dict:
@@ -131,12 +171,8 @@ def setup(log, with_ndk: bool = False) -> dict:
     # ---- reference sources
     log("== reference sources")
     src = tc / "src"
-    for repo in REF_REPOS:
-        name = repo.split("/")[1]
-        if not (src / name).exists():
-            branch = download.github_json(f"repos/{repo}")["default_branch"]
-            z = download.fetch(f"https://github.com/{repo}/archive/refs/heads/{branch}.zip", dl / f"{name}.zip", log)
-            download.extract(z, src / name, log)
+    for repo, sha in REF_REPOS.items():
+        _fetch_ref(repo, sha, src, dl, log)
 
     # ---- Sony-PMCA-RE (camera installer)
     log("== Sony-PMCA-RE")

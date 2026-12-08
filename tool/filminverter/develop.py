@@ -54,7 +54,9 @@ def develop(argv: List[str], log=None) -> int:
 
 
 def decompile(apk: Path, log) -> Path:
-    """Decompile an APK with jadx and summarize which Sony APIs it uses -> docs/api-usage/<name>.txt."""
+    """Decompile an APK with jadx and summarize which Sony APIs it uses -> toolchain/decompiled/<name>/SUMMARY.txt.
+    The summary quotes decompiled Sony code, so it stays in the git-ignored toolchain folder; notes for
+    docs/api-usage/ are written by hand from it."""
     cfg = toolchain.load_config()
     apk = Path(apk).resolve()
     name = re.sub(r"[^\w\-.]", "_", apk.stem)
@@ -82,7 +84,7 @@ def decompile(apk: Path, log) -> Path:
     mf = out / "resources" / "AndroidManifest.xml"
     if mf.exists():
         lines += ["", "== Manifest", mf.read_text(errors="replace")]
-    dst = platforms.work_dir() / "docs" / "api-usage" / f"{name}.txt"
+    dst = out / "SUMMARY.txt"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text("\n".join(lines), encoding="utf-8")
     log(f"sources: {src}\nsummary: {dst}")

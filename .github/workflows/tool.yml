@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install numpy pillow rawpy pytest
-      - run: python -m pytest -q engine/tests
+      - run: python -m pytest -q engine/tests tool/tests
       - run: python tool/run.py doctor || true
       - run: python tool/smoketest.py "python tool/run.py"
       - name: GUI opens and closes (Linux under a virtual display)
@@ -122,6 +122,11 @@ jobs:
           python tool/run.py build
           rm -f "$RUNNER_TEMP/release.keystore"
           keytool -printcert -jarfile build/FilmInverter/FilmInverter.apk | grep -E 'Owner|SHA256'
+          if [ -n "$FI_KEYSTORE_B64" ]; then          # the project key's fingerprint (README "App signing")
+            keytool -printcert -jarfile build/FilmInverter/FilmInverter.apk | grep -q \
+              '56:3D:9C:58:F3:24:D8:C6:10:FB:94:10:AA:13:BC:7F:EE:F1:EB:D1:4A:8F:74:0C:0E:28:A3:CB:89:8B:5D:9B' \
+              || { echo "APK is not signed with the project key"; exit 1; }
+          fi
       - if: runner.arch != 'ARM64'       # the release ships one APK
         uses: actions/upload-artifact@v4
         with: { name: FilmInverter-apk, path: build/FilmInverter/FilmInverter.apk }

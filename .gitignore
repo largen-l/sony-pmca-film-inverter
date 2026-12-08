@@ -11,6 +11,10 @@ build/
 *.apk
 *.dex
 *.keystore
+*.jks
+*.p12
+*.pem
+.env
 # python
 .venv/
 .venv-linux/
@@ -25,5 +29,10 @@ __pycache__/
 .idea/
 Thumbs.db
 desktop.ini
-# logs from FIRST-RUN.cmd
+# camera logs and positives copied by `card logs` / the GUI (personal)
 logs/
+# release APKs fetched by `install --latest`, and interrupted downloads
+downloads/
+*.part
+# decompile summaries quote decompiled Sony code: never commit them (decompile writes them under toolchain/)
+docs/api-usage/*.txt

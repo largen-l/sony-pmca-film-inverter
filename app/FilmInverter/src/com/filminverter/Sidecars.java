@@ -182,9 +182,19 @@ public final class Sidecars {
 
     /** The camera's darktable sidecar plus the white balance entry (what the desktop tool does). */
     public static String darktableWithWb(String xmp, double red, double blue) {
+        if (xmp.contains("darktable:operation=\"temperature\"")) return xmp;
+        String anchor = "<darktable:history>\n    <rdf:Seq>\n";
+        if (count(xmp, anchor) != 1 || count(xmp, "darktable:num=\"0\"") != 1 || count(xmp, "darktable:history_end=\"1\"") != 1)
+            throw new IllegalStateException("unexpected darktable sidecar layout");
         return xmp.replace("darktable:history_end=\"1\"", "darktable:history_end=\"2\"")
                   .replace("darktable:num=\"0\"", "darktable:num=\"1\"")
-                  .replace("<darktable:history>\n    <rdf:Seq>\n", "<darktable:history>\n    <rdf:Seq>\n" + darktableWbEntry(red, blue));
+                  .replace(anchor, anchor + darktableWbEntry(red, blue));
+    }
+
+    private static int count(String s, String sub) {
+        int n = 0;
+        for (int i = s.indexOf(sub); i >= 0; i = s.indexOf(sub, i + sub.length())) n++;
+        return n;
     }
 
     public static String darktable(Params p) {

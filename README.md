@@ -93,7 +93,9 @@ over an older one. If you `build` the app yourself, it is signed with a key gene
 (`debug.keystore` in your toolchain folder, never shared). The camera only accepts an update signed with the
 same key as the installed app, so when switching between your own builds and release APKs, uninstall
 Film Inverter once on the camera (Menu › Application Management) first; otherwise the install stops with
-"Communication error 100". To sign your builds with another keystore, set `FI_KEYSTORE` to its path.
+"Communication error 100". To sign your builds with another keystore, set `FI_KEYSTORE` to its path, and
+`FI_KEYSTORE_PASS`, `FI_KEY_ALIAS` and `FI_KEY_PASS` if they differ from the defaults (`android`, `fi`, same as
+the store password); a missing `FI_KEYSTORE` file stops the build instead of creating a new key.
 Project key certificate, SHA-256 (check with `keytool -printcert -jarfile FilmInverter-vX.apk`):
 `56:3D:9C:58:F3:24:D8:C6:10:FB:94:10:AA:13:BC:7F:EE:F1:EB:D1:4A:8F:74:0C:0E:28:A3:CB:89:8B:5D:9B`.
 

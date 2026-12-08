@@ -144,15 +144,28 @@ def build(log, app: str = "FilmInverter", app_dir: Optional[str] = None, themes:
     _run([zipalign, "-f", "4", unsigned, aligned], log)
 
     log("[6/6] sign (v1 / JAR signing)")
-    ks = Path(os.environ.get("FI_KEYSTORE") or (platforms.toolchain_dir() / "debug.keystore"))
+    custom = os.environ.get("FI_KEYSTORE")
+    ks = Path(custom) if custom else platforms.toolchain_dir() / "debug.keystore"
+    sign_env = dict(os.environ)                       # passwords go to apksigner by environment, not command line
+    if not custom:                                    # the generated debug keystore: fixed alias and password
+        sign_env.pop("FI_KEY_ALIAS", None)
+        sign_env["FI_KEYSTORE_PASS"] = "android"
+        sign_env.pop("FI_KEY_PASS", None)
+    alias = sign_env.get("FI_KEY_ALIAS") or "fi"
+    sign_env.setdefault("FI_KEYSTORE_PASS", "android")
+    sign_env.setdefault("FI_KEY_PASS", sign_env["FI_KEYSTORE_PASS"])
     if not ks.exists():
+        if custom:                                    # never make a new key in place of the one asked for
+            raise RuntimeError(f"FI_KEYSTORE points to a missing file: {ks}")
         _run([java / f"keytool{EXE}", "-genkeypair", "-keystore", ks, "-storepass", "android", "-keypass", "android",
-              "-alias", "fi", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+              "-alias", alias, "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
               "-dname", "CN=film-inverter debug"], log, quiet=True)
+    log(f"  keystore {ks}, alias {alias}")
     apk = out / f"{name}.apk"
-    _run([java / f"java{EXE}", "-jar", bt / "lib" / "apksigner.jar", "sign", "--ks", ks, "--ks-pass", "pass:android",
-          "--ks-key-alias", "fi", "--v1-signing-enabled", "true", "--v2-signing-enabled", "false",
-          "--v3-signing-enabled", "false", "--min-sdk-version", "10", "--out", apk, aligned], log)
+    _run([java / f"java{EXE}", "-jar", bt / "lib" / "apksigner.jar", "sign", "--ks", ks, "--ks-pass", "env:FI_KEYSTORE_PASS",
+          "--key-pass", "env:FI_KEY_PASS",
+          "--ks-key-alias", alias, "--v1-signing-enabled", "true", "--v2-signing-enabled", "false",
+          "--v3-signing-enabled", "false", "--min-sdk-version", "10", "--out", apk, aligned], log, env=sign_env)
     aligned.unlink()
     log(f"OK -> {apk}")
     return apk
