@@ -50,13 +50,18 @@ def validate(t: Dict) -> List[str]:
                 parse_color(t[k])
             except ValueError as e:
                 errs.append(f"{k}: {e}")
-    if t.get("layout", "minimal") not in LAYOUTS:
+    if _layout(t) not in LAYOUTS:
         errs.append("layout must be one of " + ", ".join(LAYOUTS))
     if not 0 <= int(t.get("radius", 12)) <= 40:
         errs.append("radius must be 0-40")
     if not 0.7 <= float(t.get("textScale", 1.0)) <= 1.6:
         errs.append("textScale must be 0.7-1.6")
     return errs
+
+
+def _layout(t: Dict) -> str:
+    """Layout as the app reads it (Theme.layoutOf: trimmed, any case)."""
+    return str(t.get("layout", "minimal")).strip().lower()
 
 
 def file_name(name: str) -> str:
@@ -77,7 +82,10 @@ def to_json(t: Dict) -> str:
 
 def load(path: Path) -> Dict:
     t = json.loads(Path(path).read_text(encoding="utf-8"))
-    base = dict(next((b for b in BUILTINS if b["layout"] == t.get("layout", "minimal")), BUILTINS[0]))
+    t["layout"] = _layout(t)
+    if "pillText" not in t and "text" in t:           # as Theme.fromJson: pill text defaults to the file's text
+        t["pillText"] = t["text"]
+    base = dict(next((b for b in BUILTINS if b["layout"] == t["layout"]), BUILTINS[0]))
     base.update(t)
     errs = validate(base)
     if errs:
@@ -92,6 +100,18 @@ def install_to_card(card: Path, t: Dict, log, fname: str = "") -> Path:
     d = card / "FILMINV" / "THEMES"
     d.mkdir(parents=True, exist_ok=True)
     dest = d / (file_name(fname) if fname else file_name(t["name"]))
+    stem, n = dest.stem, 2
+    while dest.exists() and _name_in(dest) != t["name"]:   # 8.3 names collide ('Enlarger warm' / 'Enlarger cool')
+        dest = d / f"{stem[:8 - len(str(n)) - 1]}_{n}.JSN"
+        n += 1
     dest.write_text(to_json(t), encoding="utf-8")
-    log(f"wrote {dest}  (camera: Menu > Theme to select it)")
+    log(f"wrote {dest}  (shows up only in an app built with `build --themes`: Menu > Theme; "
+        "release APKs have Minimal only)")
     return dest
+
+
+def _name_in(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None

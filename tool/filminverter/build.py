@@ -46,10 +46,11 @@ def _openmemories_jars(cfg: dict, log) -> tuple[Path, Optional[Path]]:
     tc = platforms.toolchain_dir()
     out = tc / "build-libs"
     stubs, fw = out / "openmemories-stubs.jar", out / "openmemories-framework.jar"
-    if stubs.exists():
+    om = Path(cfg["src"]) / "OpenMemories-Framework"
+    fw_src = _first(om / "framework" / "src" / "main" / "java", om / "framework" / "src")
+    if stubs.exists() and (fw.exists() or fw_src is None):        # a failed framework step is built again
         return stubs, fw if fw.exists() else None
     java = Path(cfg["java_home"]) / "bin"
-    om = Path(cfg["src"]) / "OpenMemories-Framework"
     stub_src = om / "stubs" / "src" / "main" / "jasmin"           # Jasmin assembly, as in upstream build.gradle
     if not stub_src.exists():
         raise RuntimeError(f"OpenMemories stubs not found under {om}")
@@ -57,13 +58,16 @@ def _openmemories_jars(cfg: dict, log) -> tuple[Path, Optional[Path]]:
     (out / "fw").mkdir(parents=True, exist_ok=True)
     rel = [str(p.relative_to(stub_src)) for p in sorted(stub_src.rglob("*.j"))]   # relative: Windows 32K cmd limit
     _run([java / f"java{EXE}", "-jar", cfg["jasmin"], "-d", out / "stubs", *rel], log, cwd=stub_src, quiet=True)
-    _run([java / f"jar{EXE}", "cf", stubs, "-C", out / "stubs", "."], log)
-    fw_src = _first(om / "framework" / "src" / "main" / "java", om / "framework" / "src")
+    tmp = stubs.with_name(stubs.name + ".tmp")                     # jars are renamed only once complete
+    _run([java / f"jar{EXE}", "cf", tmp, "-C", out / "stubs", "."], log)
+    os.replace(tmp, stubs)
     if fw_src:
         # upstream compiles the framework against android 4.1 (API 16); only inlined constants, so it runs on API 10
         _run([java / f"javac{EXE}", "-nowarn", "-source", "8", "-target", "8", "-bootclasspath", cfg["android16_jar"],
               "-cp", stubs, "-d", out / "fw", _argfile(out / "fw.txt", _java_files([fw_src]))], log)
-        _run([java / f"jar{EXE}", "cf", fw, "-C", out / "fw", "."], log)
+        tmp = fw.with_name(fw.name + ".tmp")
+        _run([java / f"jar{EXE}", "cf", tmp, "-C", out / "fw", "."], log)
+        os.replace(tmp, fw)
     log("built OpenMemories stubs/framework jars")
     return stubs, fw if fw.exists() else None
 

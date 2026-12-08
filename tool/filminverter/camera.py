@@ -1,7 +1,8 @@
 """Camera side: install the app (Sony-PMCA-RE), find the memory card, fetch the app's logs and outputs.
 
-The card is only READ, except for files the app itself owns: FILMINV/THEMES/*.JSN written by `theme install`.
-Camera originals (DCIM) are never touched.
+The card is only READ, with two exceptions: `theme install` writes FILMINV/THEMES/*.JSN, and `sidecars` (when
+given no folder it works on the card's DCIM) writes .ARW.xmp/.ARW.pp3 there and removes the app's own .DTX/.PP3.
+ARW/JPEG originals are never touched.
 """
 from __future__ import annotations
 
@@ -92,14 +93,27 @@ def find_cards() -> List[Path]:
     /media, /run/media and /mnt on Linux."""
     cands: List[Path] = []
     if OS == "windows":
-        cands = [Path(f"{d}:\\") for d in string.ascii_uppercase if Path(f"{d}:\\").exists()]
+        cands = [Path(f"{d}:\\") for d in _local_drives()]
     elif OS == "macos":
         cands = list(Path("/Volumes").glob("*"))
     else:
         for base in (Path("/media"), Path("/run/media"), Path("/mnt")):
-            if base.exists():
-                cands += list(base.glob("*")) + list(base.glob("*/*"))
+            if base.exists():                         # the base itself too: `mount /dev/sdb1 /mnt`
+                cands += [base] + list(base.glob("*")) + list(base.glob("*/*"))
     return [c for c in cands if _is_sony_card(c)]
+
+
+def _local_drives() -> List[str]:
+    """Windows drive letters, skipping network and CD drives: probing a disconnected network drive can block for
+    tens of seconds."""
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32                  # type: ignore[attr-defined]
+        mask = k32.GetLogicalDrives()
+        drives = [d for i, d in enumerate(string.ascii_uppercase) if mask >> i & 1]
+        return [d for d in drives if k32.GetDriveTypeW(f"{d}:\\") not in (4, 5)]   # DRIVE_REMOTE, DRIVE_CDROM
+    except (AttributeError, OSError):
+        return [d for d in string.ascii_uppercase if Path(f"{d}:\\").exists()]
 
 
 def fetch_logs(card: Path, log, dest: Optional[Path] = None) -> Path:

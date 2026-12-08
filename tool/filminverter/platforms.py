@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import platform
-import shutil
 import sys
 from pathlib import Path
 
@@ -113,10 +112,6 @@ def have_libusb() -> bool:
         return True                                  # pmca-console uses the built-in Windows drivers
     import ctypes.util
     return ctypes.util.find_library("usb-1.0") is not None
-
-
-def which(name: str) -> str | None:
-    return shutil.which(name)
 
 
 def describe() -> str:

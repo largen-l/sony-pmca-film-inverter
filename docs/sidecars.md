@@ -17,7 +17,14 @@ hence the rename. For darktable the command also adds the ARW's as-shot white ba
 python tool/run.py sidecars D:\photos\roll02
 ```
 
-Existing `.ARW.xmp` / `.ARW.pp3` files (your own edits) are kept unless you add `--force`.
+Existing `.ARW.xmp` / `.ARW.pp3` files (your edits, or the empty one darktable writes on import) are kept unless you
+add `--force`. So run `filminverter sidecars` **before** importing the folder into darktable. If it was already
+imported: run it with `--force`, then in darktable select the images and use the history stack module's
+**load sidecar file** (or turn on *look for updated XMP files on startup* and restart darktable); darktable otherwise
+keeps using its library database.
+
+Without a folder, `filminverter sidecars` works in place on the camera card's `DCIM`: it writes the renamed files
+into the camera folders there and removes the camera's `.DTX` / `.PP3` files. ARW and JPEG files are never touched.
 
 ## What the sidecars do
 

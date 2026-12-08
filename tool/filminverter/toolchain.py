@@ -113,37 +113,40 @@ def setup(log, with_ndk: bool = False) -> dict:
     if OS != "windows":
         sdkm.chmod(0o755)
     bt = sdk / "build-tools" / "30.0.3"
-    if not ((sdk / "platforms/android-10/android.jar").exists() and (sdk / "platforms/android-16/android.jar").exists()
-            and (bt / "lib/d8.jar").exists()):
+    # every SDK file the build and install use (on ARM Linux aapt, zipalign and adb come from the system instead)
+    required = [sdk / "platforms/android-10/android.jar", sdk / "platforms/android-16/android.jar",
+                bt / "lib/d8.jar", bt / "lib/apksigner.jar"]
+    required += [p for t, p in (("aapt", bt / f"aapt{EXE}"), ("zipalign", bt / f"zipalign{EXE}"),
+                                ("adb", sdk / "platform-tools" / f"adb{EXE}")) if t not in native]
+    if not all(p.exists() for p in required):
         log("  accepting SDK licenses + installing " + ", ".join(SDK_PACKAGES))
         # sdkmanager reads the answers from stdin (a plain pipe works on every OS)
-        subprocess.run([str(sdkm), f"--sdk_root={sdk}", "--licenses"], input="y\n" * 40, text=True, env=env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lic = subprocess.run([str(sdkm), f"--sdk_root={sdk}", "--licenses"], input="y\n" * 40, text=True, env=env,
+                             capture_output=True)
         r = subprocess.run([str(sdkm), f"--sdk_root={sdk}", *SDK_PACKAGES], env=env, capture_output=True, text=True)
-        if not (sdk / "platforms/android-10/android.jar").exists():
-            raise RuntimeError("sdkmanager did not install the SDK packages:\n" + (r.stdout + r.stderr)[-2000:])
+        missing = [str(p.relative_to(sdk)) for p in required if not p.exists()]
+        if missing:
+            raise RuntimeError(f"sdkmanager did not install {', '.join(missing)} (run setup again):\n"
+                               + (lic.stdout + lic.stderr)[-800:] + (r.stdout + r.stderr)[-2000:])
     if OS != "windows":
         for tool in ("aapt", "zipalign"):
             p = bt / tool
             if p.exists():
                 p.chmod(0o755)
 
-    if with_ndk:
+    ndk = None
+    if with_ndk:                                      # future JNI work (docs/plan.md); the build doesn't use it yet
         log("== Android NDK r16b (not available for Apple Silicon natively)")
         nos = {"windows": "windows-x86_64", "macos": "darwin-x86_64", "linux": "linux-x86_64"}[OS]
         z = download.fetch(f"https://dl.google.com/android/repository/android-ndk-r16b-{nos}.zip", dl / f"ndk-r16b-{OS}.zip", log)
-        download.extract(z, tc / "ndk-r16b", log)
+        ndk = download.extract(z, tc / "ndk-r16b", log)
 
     # ---- jadx
     log("== jadx")
     jadx = tc / "jadx"
     if not jadx.exists():
         url, name = download.github_asset("skylot/jadx", r"^jadx-[\d.]+\.zip$")
-        z = download.fetch(url, dl / name, log)
-        import zipfile
-        jadx.mkdir(parents=True)
-        with zipfile.ZipFile(z) as zf:
-            zf.extractall(jadx)
+        download.extract(download.fetch(url, dl / name, log), jadx, log)   # via .tmp: no half-filled jadx/
         if OS != "windows":
             for p in (jadx / "bin").iterdir():
                 p.chmod(0o755)
@@ -157,7 +160,9 @@ def setup(log, with_ndk: bool = False) -> dict:
                            dl / "jasmin-2.4.zip", log, user_agent="Wget/1.21")
         import zipfile
         with zipfile.ZipFile(z) as zf:
-            name = next(n for n in zf.namelist() if n.endswith("/jasmin.jar") or n == "jasmin.jar")
+            name = next((n for n in zf.namelist() if n.endswith("/jasmin.jar") or n == "jasmin.jar"), None)
+            if name is None:
+                raise RuntimeError("jasmin.jar not found in jasmin-2.4.zip")
             jasmin.parent.mkdir(parents=True, exist_ok=True)
             jasmin.write_bytes(zf.read(name))
 
@@ -188,6 +193,8 @@ def setup(log, with_ndk: bool = False) -> dict:
         "aapt": str(bt / f"aapt{EXE}"), "zipalign": str(bt / f"zipalign{EXE}"),
     }
     cfg.update(native)
+    if ndk is not None:
+        cfg["ndk"] = str(ndk)
     config_path().write_text(json.dumps(cfg, indent=2))
     log(f"Setup complete. Config: {config_path()}")
     if OS != "windows" and not platforms.have_libusb():

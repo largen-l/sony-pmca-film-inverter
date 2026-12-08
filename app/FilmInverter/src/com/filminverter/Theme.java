@@ -98,7 +98,8 @@ public final class Theme {
                 o.optString("text", hex(base.text)), o.optString("textDim", hex(base.textDim)),
                 o.optString("bar", hex(base.bar)), o.optString("pill", hex(base.pill)),
                 o.optString("pillText", o.optString("text", hex(base.pillText))),
-                o.optString("chipBorder", hex(base.chipBorder)), o.optInt("radius", base.radius));
+                o.optString("chipBorder", hex(base.chipBorder)),
+                Math.max(0, Math.min(40, o.optInt("radius", base.radius))));   // same range as the desktop tool
         t.layout = layout;
         t.textScale = (float) Math.max(0.7, Math.min(1.6, o.optDouble("textScale", 1.0)));
         t.source = source;

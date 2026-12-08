@@ -32,6 +32,12 @@ class _LogWriter(io.TextIOBase):
                 self.log(line)
         return len(s)
 
+    def finish(self):
+        """Send a last line that had no newline (not flush(): print(..., flush=True) would split lines)."""
+        if self.buf.strip():
+            self.log(self.buf)
+        self.buf = ""
+
 
 def develop(argv: List[str], log=None) -> int:
     """Run invert_roll with the given arguments. With `log` (GUI) its output goes there; without (CLI) it
@@ -51,6 +57,8 @@ def develop(argv: List[str], log=None) -> int:
             return ir.main(argv) or 0
         except SystemExit as e:                       # argparse errors / --help
             return int(e.code or 0)
+        finally:
+            w.finish()
 
 
 def decompile(apk: Path, log) -> Path:

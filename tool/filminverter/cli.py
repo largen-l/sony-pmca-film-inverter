@@ -12,7 +12,7 @@ def log(s: str) -> None:
     print(s, flush=True)
 
 
-def doctor(_args=None) -> int:
+def doctor(_args=None, log=log) -> int:
     """Check what this system has and say exactly what is missing."""
     ok = True
     log(f"Film Inverter tool {__version__} on {platforms.describe()}")
@@ -79,7 +79,8 @@ def main(argv=None) -> int:
     sub.add_parser("gui", help="open the window (default when no command is given)")
     sub.add_parser("doctor", help="check this system and show what is missing")
     s = sub.add_parser("setup", help="download the build toolchain for this OS (JDK, Android SDK, PMCA-RE, ...)")
-    s.add_argument("--with-ndk", action="store_true")
+    s.add_argument("--with-ndk", action="store_true",
+                   help="also download Android NDK r16b (~600 MB; for future JNI work, not used by build)")
     b = sub.add_parser("build", help="build the camera app (APK)")
     b.add_argument("app", nargs="?", default="FilmInverter", help="FilmInverter (default) or PMCADemo")
     b.add_argument("--dir", help="build any app folder")

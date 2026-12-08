@@ -106,9 +106,15 @@ class App:
         ttk.Button(box2, text="Open card", command=lambda: self._with_card(platforms.open_path)).pack(side="left", padx=6)
 
     def refresh_card(self):
-        cards = camera.find_cards()
-        self.card_var.set("Camera card: " + ", ".join(map(str, cards)) if cards
-                          else "Camera card: not mounted (connect in Mass Storage mode)")
+        def scan():                                   # off the Tk thread: probing drives can be slow
+            cards = camera.find_cards()
+            text = ("Camera card: " + ", ".join(map(str, cards)) if cards
+                    else "Camera card: not mounted (connect in Mass Storage mode)")
+            try:
+                self.root.after(0, lambda: self.card_var.set(text))
+            except (RuntimeError, tk.TclError):       # window already closed
+                pass
+        threading.Thread(target=scan, daemon=True).start()
 
     def _with_card(self, fn):
         cards = camera.find_cards()
@@ -212,7 +218,7 @@ class App:
             a.grid(row=r, column=2)
             self.alphas[k] = a
         ttk.Label(left, text="Corner radius").pack(anchor="w")
-        self.radius = tk.Scale(left, from_=0, to=28, orient="horizontal", command=lambda v: self.render_theme())
+        self.radius = tk.Scale(left, from_=0, to=40, orient="horizontal", command=lambda v: self.render_theme())
         self.radius.pack(anchor="w", fill="x")
         ttk.Label(left, text="Text size %").pack(anchor="w")
         self.tscale = tk.Scale(left, from_=70, to=160, resolution=5, orient="horizontal", command=lambda v: self.render_theme())
@@ -221,6 +227,8 @@ class App:
         rb.pack(anchor="w", pady=8)
         ttk.Button(rb, text="Save .JSN…", command=self.save_theme).pack(side="left")
         ttk.Button(rb, text="Install to card", command=self.install_theme).pack(side="left", padx=6)
+        ttk.Label(left, foreground="#555", wraplength=260, text="Theme files show up only in an app built with themes "
+                  "(Developer tab: Themes, or `build --themes`); release APKs have Minimal only.").pack(anchor="w")
 
         self.canvas = tk.Canvas(right, width=640, height=480, highlightthickness=0, bg="#000")
         self.canvas.pack(anchor="nw")
@@ -334,8 +342,12 @@ class App:
         p = filedialog.asksaveasfilename(initialfile=themes.file_name(t["name"]), defaultextension=".JSN",
                                          filetypes=[("Theme", "*.JSN")])
         if p:
-            Path(p).write_text(themes.to_json(t), encoding="utf-8")
-            self.log(f"saved {p}")
+            p = Path(p)
+            fixed = p.with_name(themes.file_name(p.stem))
+            if fixed.name != p.name:                  # the camera only reads 8.3 names of A-Z 0-9 _
+                self.log(f"8.3 name required on the camera: saving as {fixed.name}")
+            fixed.write_text(themes.to_json(t), encoding="utf-8")
+            self.log(f"saved {fixed}")
 
     def install_theme(self):
         t = self._current()
@@ -348,29 +360,25 @@ class App:
         ttk.Label(f, text="Only needed to build the camera app yourself (downloads ~1 GB once).").pack(anchor="w")
         r = ttk.Frame(f)
         r.pack(anchor="w", pady=10)
-        from . import cli
-        ttk.Button(r, text="Check system (doctor)", command=lambda: self.job("doctor", lambda: _doctor_to(self.log))).pack(side="left")
+        ttk.Button(r, text="Check system (doctor)", command=lambda: self.job("doctor", self.doctor)).pack(side="left")
         ttk.Button(r, text="Set up toolchain", command=lambda: self.job("setup", lambda: toolchain.setup(self.log))).pack(side="left", padx=6)
         ttk.Button(r, text="Build app", command=self.build).pack(side="left")
+        self.build_themes = tk.BooleanVar(value=False)
+        ttk.Checkbutton(r, text="Themes (all 8 layouts + card theme files)", variable=self.build_themes).pack(side="left", padx=6)
         ttk.Button(r, text="Open work folder", command=lambda: platforms.open_path(platforms.work_dir())).pack(side="left", padx=6)
-        _ = cli
+
+    def doctor(self):
+        from . import cli
+        cli.doctor(log=self.log)
 
     def build(self):
         from . import build
+        with_themes = self.build_themes.get()
 
         def run():
-            apk = build.build(self.log)
+            apk = build.build(self.log, themes=with_themes)
             self.root.after(0, lambda: self.apk_var.set(str(apk)))
         self.job("build", run)
-
-
-def _doctor_to(log):
-    """Run `doctor`, sending its printed lines to the GUI log."""
-    import contextlib
-    from . import cli
-    w = develop._LogWriter(log)
-    with contextlib.redirect_stdout(w):
-        cli.doctor()
 
 
 def run() -> int:
@@ -379,7 +387,7 @@ def run() -> int:
     except tk.TclError as e:
         print(f"cannot open a window ({e}). Use the command line: filminverter --help")
         return 1
-    app = App(root)
+    App(root)
     if os.environ.get("FI_GUI_SELFTEST"):                         # CI / smoke test: open, draw, close
         tab = os.environ.get("FI_GUI_TAB")
         if tab:                                                    # optionally show a tab (index) first
@@ -397,6 +405,5 @@ def run() -> int:
                     print(f"screenshot failed: {e}")
             root.after(1200, grab)
         root.after(1800, root.destroy)
-    _ = app
     root.mainloop()
     return 0
