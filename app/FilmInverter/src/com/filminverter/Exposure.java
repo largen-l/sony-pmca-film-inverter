@@ -68,13 +68,17 @@ final class Exposure {
      * hint). With `full` it also reads the current exposure values and installs the change listeners.
      */
     void attach(CameraEx c, boolean full) {
+        boolean was = electronicLens;
         electronicLens = false;
         lensName = "";
         try {
             CameraEx.LensInfo li = c.getLensInfo();
+            // An adapted lens seen earlier this session is often silent for ~10 s after each reopen: keep it
+            // electronic then (only a lens that reports itself as "other" clears it).
+            if (lensSeen && (li == null || li.LensName == null || li.LensName.trim().length() == 0)) electronicLens = was;
             if (li != null) {
                 lensName = li.LensName == null ? "" : li.LensName.trim();
-                electronicLens = lensName.length() > 0 && !"other".equals(li.LensType);
+                if (lensName.length() > 0) electronicLens = !"other".equals(li.LensType);
                 if (electronicLens) lensSeen = true;
                 host.log("lens: name='" + li.LensName + "' type=" + li.LensType + " id=" + li.LensId + " ver=" + li.LensVersion
                         + " fixedAperture=" + li.FixedAperture
@@ -177,11 +181,11 @@ final class Exposure {
     boolean lensAnswering(CameraEx c) {
         try {
             CameraEx.LensInfo li = c.getLensInfo();
-            if (li != null && li.LensName != null && li.LensName.trim().length() > 0) { electronicLens = true; return true; }
+            if (li != null && li.LensName != null && li.LensName.trim().length() > 0) { electronicLens = lensSeen = true; return true; }
         } catch (Throwable ignored) {}
         try {
             int a = c.createParametersModifier(c.getNormalCamera().getParameters()).getAperture();
-            if (a > 100) { electronicLens = true; return true; }
+            if (a > 100) { electronicLens = lensSeen = true; return true; }
         } catch (Throwable ignored) {}
         return false;
     }

@@ -244,10 +244,17 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private final View.OnClickListener onMode = new View.OnClickListener() { public void onClick(View v) { togglePositive(); } };
 
     private void togglePositive() {
-        if (busy || menuOpen) return;
+        if (menuOpen || busyNow()) return;
         positive = !positive;
         requestCurve();
         refreshPills();
+    }
+
+    /** A capture or calibration is running: camera and roll state must not change now (toast shown). */
+    private boolean busyNow() {
+        if (!busy && !capturing) return false;
+        showToast("Busy, try again in a moment");
+        return true;
     }
 
     private final Runnable hideChrome = new Runnable() { public void run() {
@@ -1243,7 +1250,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     }
 
     private void setRowFromSlider(int p) {
-        if (busy) return;
+        if (busyNow()) { refreshRow(); return; }               // slider back to the value in use
         if (row >= ROW_EXP) { exposure.setFromSlider(row - ROW_EXP, p); return; }   // label follows the camera's reply
         switch (row) {
             case ROW_BLACK: inHi = Math.max(inLo + 8, Math.min(1023, p * 8 + 7)); requestCurve(); break;
@@ -1258,7 +1265,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     }
 
     private void stepRow(int dir) {
-        if (row >= ROW_EXP) { if (!busy) exposure.step(row - ROW_EXP, dir); return; }
+        if (row >= ROW_EXP) { if (!busyNow()) exposure.step(row - ROW_EXP, dir); return; }
         int[] r = sliderRange();
         int v = Math.max(0, Math.min(r[0], r[1] + dir));
         setRowFromSlider(v);
@@ -1266,7 +1273,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     }
 
     private void resetRow() {
-        if (busy) return;
+        if (busyNow()) return;
         if (row >= ROW_EXP) { exposure.reset(row - ROW_EXP); return; }
         switch (row) {
             case ROW_BLACK: inHi = 1023; requestCurve(); break;
@@ -1307,12 +1314,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         addMenu("Review captures", new Action() { public void run() {
             if (capturing || busy) showToast("Busy, try again in a moment"); else openReview(); } });
         addMenu("Film: " + (stock.length() == 0 ? (films.isEmpty() ? "none saved yet" : "none") : stock), new Action() { public void run() {
+            if (busyNow()) return;
             if (films.isEmpty()) { showToast("No saved films: Calibrate film base saves one"); return; }
             int i = -1;
             for (int k = 0; k < films.size(); k++) if (films.get(k).optString("name").equals(stock)) i = k;
             selectFilm(i + 1 < films.size() ? films.get(i + 1) : null);
             menuOpen = true; menuScroll.setVisibility(View.VISIBLE); rebuildMenu(); } });   // stay in the menu to keep cycling
         addMenu("Save: " + SAVE_NAMES[saveMode], new Action() { public void run() {
+            if (busyNow()) return;
             saveMode = (saveMode + 1) % 3; savePrefs(); setParams("storage-fmt", SAVE_FMT[saveMode]);
             showToast("Save: " + SAVE_NAMES[saveMode] + (saveMode == 1 ? " (no sidecars: no RAW)" : ""));
             menuOpen = true; menuScroll.setVisibility(View.VISIBLE); rebuildMenu(); } });
@@ -1321,14 +1330,16 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             for (int k = 0; k < SIDECAR_CYCLE.length; k++) if (SIDECAR_CYCLE[k] == sidecarMode) i = k;
             sidecarMode = SIDECAR_CYCLE[(i + 1) % SIDECAR_CYCLE.length]; savePrefs();
             showToast("Sidecars: " + Sidecars.describe(sidecarMode)
-                    + (sidecarMode != 0 && baseCodes[1] == 0 ? " (calibrate the film base first)" : ""));
+                    + (sidecarMode != 0 && !(wbActive && baseCodes[1] > 0) ? " (calibrate the film base first)" : ""));
             menuOpen = true; menuScroll.setVisibility(View.VISIBLE); rebuildMenu(); } });
         addMenu("Guides: " + (guidesOn ? "on" : "off"), new Action() { public void run() {
             guidesOn = !guidesOn; guides.setVisibility(guidesOn ? View.VISIBLE : View.GONE); savePrefs(); } });
         addMenu("Capture delay: " + delaySec + " s", new Action() { public void run() { delaySec = delaySec == 0 ? 2 : 0; savePrefs(); } });
         addMenu("Silent shutter: " + (silent ? "on" : "off"), new Action() { public void run() {
+            if (busyNow()) return;
             silent = !silent; savePrefs(); setParams("silent-shutter-mode", silent ? "true" : "false"); } });
         addMenu("Lens controls: " + (lensControls ? "on" : "off (manual lens)"), new Action() { public void run() {
+            if (busyNow()) return;
             lensControls = !lensControls; savePrefs();
             if (lensControls) {
                 synchronized (MainActivity.this) { if (cameraEx != null) exposure.attach(cameraEx, true); }
@@ -1342,6 +1353,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         addMenu("Controls: " + (autoHide ? "hide when idle" : "always shown"), new Action() { public void run() {
             autoHide = !autoHide; savePrefs(); poke(); } });
         addMenu("Circle shape: " + aspectPct + "% wide", new Action() { public void run() {
+            if (busyNow()) return;
             aspectPct = aspectPct <= 75 ? 100 : aspectPct - 5; savePrefs(); applyAspect();
             showToast("Circle shape " + aspectPct + "%: pick what looks round"); } });
         if (BuildOptions.THEMES) addMenu("Theme: " + themes.get(themeIdx).name, new Action() { public void run() {
@@ -1353,6 +1365,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         addMenu(logScroll.getVisibility() == View.VISIBLE ? "Hide log" : "Show log", new Action() { public void run() {
             logScroll.setVisibility(logScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); } });
         addMenu("Reset roll (levels + WB)", new Action() { public void run() {
+            if (busyNow()) return;
             inLo = 0; inHi = 1023; gammaX100 = 85; wbActive = false; temp = 5500; shiftAB = 0; shiftGM = 0;
             java.util.Arrays.fill(baseCodes, 0);
             stock = "";                                         // saved films stay; Menu › Film loads one again
@@ -1401,9 +1414,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     }
 
     private void runAsync(final Runnable r) {
-        if (busy || capturing) { showToast("Busy, try again in a moment"); return; }
+        if (busyNow()) return;
+        busy = true;                                        // set here (UI thread), so no input slips in before the worker
+        refreshPills();
         new Thread(new Runnable() { public void run() {
-            busy = true; refreshPills();
             try { r.run(); } catch (Throwable t) { err("action", t); showToast("Failed: " + t.getMessage()); }
             finally { busy = false; refreshPills(); }
         } }).start();
@@ -1438,7 +1452,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         if (isHalfPress(scan)) {                            // focus again (autofocus lens in AF; manual: nothing to do)
             // The body sends several key-downs per half-press, and a full press starts with one: focus once per press,
             // and with focus held only refocus on a deliberate half-press (held 0.7 s without shooting).
-            if (exposure.electronicLens() && cameraEx != null && !busy && !capturing && !afPending && !refocusQueued) {
+            if (cameraEx != null && !busy && !capturing && !afPending && !refocusQueued
+                    && (exposure.electronicLens() || exposure.lensAnswering(cameraEx))) {
                 if (focusHeld) { refocusQueued = true; ui.postDelayed(refocus, 700); }
                 else halfPressFocus();
             }
@@ -1541,42 +1556,73 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     private void loadFilms() {
         films.clear();
+        filmsBroken = false;
         try {
             File f = filmsFile();
-            if (f.exists()) {
-                byte[] b = new byte[(int) Math.min(f.length(), 64 * 1024)];
-                java.io.FileInputStream in = new java.io.FileInputStream(f);
-                int n = in.read(b);
-                in.close();
-                org.json.JSONArray a = new JSONObject(new String(b, 0, Math.max(0, n), "UTF-8")).getJSONArray("films");
+            if (f.exists() || recoverTmp(f)) {
+                org.json.JSONArray a = new JSONObject(readText(f, 64 * 1024)).getJSONArray("films");
                 for (int i = 0; i < a.length(); i++) films.add(a.getJSONObject(i));
-            } else if (wbActive && baseCodes[1] > 0) {
-                // 0.22-0.26 kept one base in the roll: it becomes the first saved film. 177/179/179 is the owner's
-                // Kodak Ektacolor Pro 160 measurement of 2026-11-21 (written to ROLL.TXT by hand, without a label).
-                String name = stock.length() > 0 ? stock
-                        : baseCodes[0] == 177 && baseCodes[1] == 179 && baseCodes[2] == 179 ? "Kodak Ektacolor Pro 160" : "Film 1";
-                films.add(filmFromCurrent(name));
-                stock = name;
-                saveFilms();
-                saveRoll();
-                out("films: first film \"" + name + "\" from the roll's base");
             }
-        } catch (Throwable t) { err("load films", t); }
+        } catch (Throwable t) {
+            // Keep the file as it is (it may be a hand edit with a typo): no film is saved over it until it is fixed.
+            err("load films", t);
+            films.clear();
+            filmsBroken = true;
+            showToast("FILMS.TXT unreadable: films not loaded or saved until it is fixed");
+            return;                                         // stock stays (the film may be fine once the file is)
+        }
         if (stock.length() > 0 && findFilm(stock) == null) stock = "";
     }
 
+    /** FILMS.TXT could not be read: never write it (that would drop every saved film). */
+    private boolean filmsBroken;
+
     private void saveFilms() {
+        if (filmsBroken) { showToast("FILMS.TXT unreadable: film not saved (fix the file on a computer)"); return; }
         try {
             org.json.JSONArray a = new org.json.JSONArray();
             for (JSONObject o : films) a.put(o);
             JSONObject root = new JSONObject();
             root.put("films", a);
-            File f = filmsFile();
-            f.getParentFile().mkdirs();
-            FileOutputStream fo = new FileOutputStream(f);
-            fo.write(root.toString(1).getBytes("UTF-8"));
-            fo.close();
+            writeSafely(filmsFile(), root.toString(1).getBytes("UTF-8"));
         } catch (Throwable t) { err("save films", t); }
+    }
+
+    /** Whole file as UTF-8 text (at most `max` bytes). */
+    private static String readText(File f, int max) throws java.io.IOException {
+        byte[] b = new byte[(int) Math.min(f.length(), max)];
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        int n = 0;
+        try {
+            for (int k; n < b.length && (k = in.read(b, n, b.length - n)) > 0; ) n += k;
+        } finally { in.close(); }
+        return new String(b, 0, n, "UTF-8");
+    }
+
+    /** The .TMP next to a file (8.3 names), written first by writeSafely. */
+    private static File tmpFor(File f) {
+        String n = f.getName();
+        int dot = n.lastIndexOf('.');
+        return new File(f.getParentFile(), (dot < 0 ? n : n.substring(0, dot)) + ".TMP");
+    }
+
+    /** Written in full to the .TMP first, then put in place (renameTo does not overwrite on FAT, so delete first). */
+    private static void writeSafely(File f, byte[] data) throws java.io.IOException {
+        f.getParentFile().mkdirs();
+        File tmp = tmpFor(f);
+        FileOutputStream fo = new FileOutputStream(tmp);
+        try {
+            fo.write(data);
+            fo.getFD().sync();
+        } finally { fo.close(); }
+        if (f.exists() && !f.delete()) throw new java.io.IOException("cannot replace " + f.getName());
+        if (!tmp.renameTo(f)) throw new java.io.IOException("cannot rename " + tmp.getName() + " to " + f.getName());
+    }
+
+    /** The file is missing but its .TMP is there (power lost between delete and rename): use the .TMP. */
+    private static boolean recoverTmp(File f) {
+        File tmp = tmpFor(f);
+        return !f.exists() && tmp.exists() && tmp.length() > 0 && tmp.renameTo(f);
     }
 
     private JSONObject findFilm(String name) {
@@ -1617,6 +1663,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     /** After a good calibration: save it under the selected film, or as a new "Film N". */
     private String saveCalibrationAsFilm() {
+        if (filmsBroken) { out("film not saved: FILMS.TXT unreadable"); return null; }
         try {
             String name = stock;
             if (name.length() == 0) {
@@ -1637,17 +1684,12 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void loadRoll() {
         try {
             File f = rollFile();
-            if (!f.exists()) return;
-            byte[] b = new byte[(int) Math.min(f.length(), 8192)];
-            java.io.FileInputStream in = new java.io.FileInputStream(f);
-            int n = in.read(b);
-            in.close();
-            JSONObject o = new JSONObject(new String(b, 0, Math.max(0, n), "UTF-8"));
+            if (!f.exists() && !recoverTmp(f)) return;
+            JSONObject o = new JSONObject(readText(f, 8192));
             inLo = o.optInt("inLo", 0); inHi = o.optInt("inHi", 1023); gammaX100 = o.optInt("gamma", 85);
             wbActive = o.optBoolean("wb", false); temp = o.optInt("temp", 5500);
             shiftAB = o.optInt("ab", 0); shiftGM = o.optInt("gm", 0);
             stock = o.optString("stock", "");
-            if ("Kodak Pro 160".equals(stock)) stock = "Kodak Ektacolor Pro 160";      // 0.23's name for it
             baseCodes[0] = o.optInt("baseR", 0); baseCodes[1] = o.optInt("baseG", 0); baseCodes[2] = o.optInt("baseB", 0);
         } catch (Throwable t) { err("load roll", t); }
     }
@@ -1659,11 +1701,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             o.put("wb", wbActive); o.put("temp", temp); o.put("ab", shiftAB); o.put("gm", shiftGM);
             o.put("stock", stock);
             o.put("baseR", baseCodes[0]); o.put("baseG", baseCodes[1]); o.put("baseB", baseCodes[2]);
-            File f = rollFile();
-            f.getParentFile().mkdirs();
-            FileOutputStream fo = new FileOutputStream(f);
-            fo.write(o.toString().getBytes("UTF-8"));
-            fo.close();
+            writeSafely(rollFile(), o.toString().getBytes("UTF-8"));
         } catch (Throwable t) { err("save roll", t); }
     }
 
@@ -1744,9 +1782,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
     }
 
-    private void applyWb() {
+    private synchronized void applyWb() {
         wbActive = true;
-        if (cameraEx != null) applyWbWith(cameraEx.getNormalCamera());
+        CameraEx c = cameraEx;
+        if (c != null) applyWbWith(c.getNormalCamera());
     }
 
     private void applyWbWith(Camera cam) {
@@ -1853,8 +1892,15 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void capture() {
         if (cameraEx == null || capturing) return;
         capturing = true;
+        dropPendingFocus();
         refreshPills();
         final boolean pos = positive;
+        // Snapshot for the sidecars (the RAW is shot with these): only valid with the calibrated white balance active.
+        final boolean sideOk = wbActive && baseCodes[1] > 0;
+        final Sidecars.Params side0 = new Sidecars.Params();
+        for (int c = 0; c < 3; c++) side0.baseCode[c] = baseCodes[c];
+        side0.film = stock;
+        side0.temp = temp; side0.tint = shiftGM;
         out("CAPTURE " + (pos ? "POSITIVE" : "NEGATIVE") + " in " + inLo + ".." + inHi + " g" + gammaX100
                 + (wbActive ? " " + temp + "K " + shiftLabel() : " camWB") + (stock.length() > 0 ? ", " + stock : ""));
         new Thread(new Runnable() { public void run() {
@@ -1866,7 +1912,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 if (r.file != null) rememberSkip(r.file.getName());
                 if (pos && shown != null) appendLine("FILMINV/POSITIVE.TXT", relPath(shown));
                 String side = "";
-                if (r.raw != null && sidecarMode != 0) side = writeSidecars(r.raw);
+                if (r.raw != null && sidecarMode != 0) side = writeSidecars(r.raw, side0, sideOk);
                 updateHistogram(r.file);
                 showToast(shown == null ? "Captured, but no " + (rawOnly ? "RAW" : "JPEG") + " found"
                         : "Captured " + shown.getName() + side);
@@ -1920,7 +1966,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     /** Before a shot: if an electronic lens was seen this session, wait (up to 15 s) until it answers again. */
     private void waitForLens(long t0) throws InterruptedException {
-        if (cameraEx == null || !exposure.lensSeen() || exposure.lensAnswering(cameraEx)) return;
+        // lensAnswering first: it also marks a lens that was silent when the session started as seen
+        if (cameraEx == null || exposure.lensAnswering(cameraEx) || !exposure.lensSeen()) return;
         showToast("Waiting for the lens…");
         long end = System.currentTimeMillis() + 15000;
         while (System.currentTimeMillis() < end) {
@@ -1985,6 +2032,11 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         showToast("Focus not found: shot taken as it is. Half-press to focus, or focus by hand in MF");
     }
 
+    /** A capture starts: a half-press autofocus still running is dropped (its late answer is ignored). */
+    private void dropPendingFocus() {
+        if (afPending) { afPending = false; afToken++; }
+    }
+
     /** Half-press: autofocus now (from AF, even when focus is held), and hold focus on success. UI thread. */
     private void halfPressFocus() {
         String orig = userFocusMode;
@@ -2038,11 +2090,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         final Throwable[] fail = new Throwable[1];
         waitForLens(t0);
         focusBeforeShot(t0);
+        final long ready = System.currentTimeMillis();
+        final long[] shutterAt = new long[1];               // when takePicture went out: the file wait counts from here
         ui.post(new Runnable() { public void run() {
             try {
                 if (cameraEx == null) throw new IllegalStateException("closed");
                 cameraEx.getNormalCamera().takePicture(null, null, null);
-                out("  takePicture +" + (System.currentTimeMillis() - t0) + " ms");
+                shutterAt[0] = System.currentTimeMillis();
+                out("  takePicture +" + (shutterAt[0] - t0) + " ms");
             } catch (Throwable t) { fail[0] = t; err("takePicture", t); }
         } });
         // Hold the shutter 2.5 s, release it, then close the camera and open live view again. On this body a
@@ -2059,7 +2114,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         startLive();
         out("  live view reopened +" + (System.currentTimeMillis() - t0) + " ms");
         if (fail[0] != null) throw new IllegalStateException("takePicture: " + fail[0].getMessage());
-        long end = t0 + timeoutMs;
+        // Not from t0: the lens and focus waits (up to ~19 s with an adapted lens) must not eat the search window.
+        long end = Math.max((shutterAt[0] > 0 ? shutterAt[0] : ready) + timeoutMs, System.currentTimeMillis() + 2000);
         File found = null;
         while (System.currentTimeMillis() < end && found == null) {
             Thread.sleep(400);
@@ -2083,13 +2139,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
      * own white balance is the calibrated one, so the base is neutral in each editor's as-shot rendering.
      * Returns a short note for the toast.
      */
-    private String writeSidecars(File arw) {
-        if (baseCodes[1] == 0) return " (no sidecars: calibrate the film base)";
+    private String writeSidecars(File arw, Sidecars.Params p, boolean ok) {
+        if (p.baseCode[1] == 0) return " (no sidecars: calibrate the film base)";
+        if (!ok) return " (no sidecars: base white balance not active)";
         try {
-            Sidecars.Params p = new Sidecars.Params();
-            for (int c = 0; c < 3; c++) p.baseCode[c] = baseCodes[c];
-            p.film = stock;
-            p.temp = temp; p.tint = shiftGM;
             List<String> names = Sidecars.write(arw, sidecarMode, p);
             out("sidecars: " + names);
             return " + " + names.size() + " sidecar" + (names.size() == 1 ? "" : "s");
@@ -2143,7 +2196,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     // ================================================================== measurement shots
     private static final class Shot { int[] px; int w, h; }
 
-    /** Set once a small JPEG-only measurement shot failed to save: from then on measure in the camera's own format. */
+    /** Set once a small JPEG-only measurement shot failed to save: the rest of this calibration or check measures in
+     *  the camera's own format. Reset when the next one starts. */
     private volatile boolean measureFullFormat;
 
     /**
@@ -2179,25 +2233,37 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     }
 
     /**
+     * Fallback measurement in the camera's own picture size, but always with a JPEG (Save: RAW only would never write
+     * one). No picture-size change; undone when the camera is closed after the shot.
+     */
+    private void fullFormatWithJpeg() {
+        if (saveMode == 2) setParams("storage-fmt", SAVE_FMT[0]);
+    }
+
+    /**
      * Capture with the plain (identity) curve, small JPEG only, decoded at ~750 px wide. Runs on a worker thread; the
      * JPEG is listed in CAPTURED.TXT (the engine skips it) and MEASURE.TXT (safe to delete later on a computer).
      */
     private Shot measureShot() throws Exception {
         if (cameraEx == null) throw new IllegalStateException("live view not running");
         capturing = true;
+        dropPendingFocus();
         refreshPills();
         try {
             measureCurve = true;
             applyCurve();
             boolean small = !measureFullFormat && setMeasureFormat();
+            if (!small) fullFormatWithJpeg();
             Thread.sleep(400);                                    // let the curve and settings reach the sensor path
             ShotResult r = shoot(15000);
             if (r.file == null && small) {
                 measureFullFormat = true;
                 out("measurement: nothing saved in the small JPEG format; retrying in the camera's own format");
+                fullFormatWithJpeg();
                 Thread.sleep(400);
                 r = shoot(15000);
             }
+            if (r.raw != null) appendLine("FILMINV/MEASURE.TXT", relPath(r.raw));
             File jpg = r.file;
             if (jpg == null) throw new IllegalStateException("no measurement JPEG appeared");
             rememberSkip(jpg.getName());
@@ -2295,6 +2361,12 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
      */
     private void calibrateBase() {
         showToast("Calibrating: clear film (base) in the center, don't move…");
+        measureFullFormat = false;
+        final int oldTemp = temp, oldGM = shiftGM, oldAB = shiftAB;   // put back if the calibration fails
+        final boolean oldWb = wbActive;
+        boolean haveBest = false;
+        double bestM = 0;
+        int bestG = 0;
         shiftAB = 0;
         double mired;
         int gm;
@@ -2311,8 +2383,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                         : "base too dark: raise the exposure");
             }
             double a = CAL_SLOPE[0][0], b = CAL_SLOPE[0][1], c = CAL_SLOPE[1][0], d = CAL_SLOPE[1][1];
-            double bestM = 1e6 / temp;                               // what was actually set (100 K steps)
-            int bestG = shiftGM;
+            bestM = 1e6 / temp;                                      // what was actually set (100 K steps)
+            bestG = shiftGM;
+            haveBest = true;
             double[] best = r;
             int[] bestCodes = codes.clone();
             double scale = 1;
@@ -2362,6 +2435,13 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                     + (saved != null ? ", saved as " + saved : ""));
         } catch (Throwable t) {
             err("calibrate", t);
+            // Don't leave a trial white balance behind: back to the best measured one, else to the settings before.
+            if (haveBest) setWbMired(bestM, bestG);
+            else {
+                temp = oldTemp; shiftGM = oldGM; shiftAB = oldAB;
+                if (oldWb) applyWb(); else { wbActive = false; restoreWbOnly(); }
+                refreshRow();
+            }
             showToast("Calibration failed: " + t.getMessage());
         }
     }
@@ -2369,6 +2449,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     /** Film-edge tilt from a measurement shot (NegEngine.analyzeFrame), as a plain instruction. */
     private void checkAlignment() {
         showToast("Checking alignment…");
+        measureFullFormat = false;
         try {
             Shot s = measureShot();
             NegEngine.Frame fr = NegEngine.analyzeFrame(s.px, s.w, s.h);
