@@ -2,7 +2,7 @@
 
     python tool/package.py            ->  dist/filminverter(.exe)
 
-Run it on each OS (CI does: .github/workflows/tool.yml). Needs: pip install pyinstaller numpy pillow rawpy
+Run it on each OS (CI does: .github/workflows/tool.yml). Needs: pip install -r tool/requirements.txt
 """
 import os
 import subprocess

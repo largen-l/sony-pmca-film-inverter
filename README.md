@@ -16,10 +16,10 @@ installed with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE). Plus a des
 - Shoot film negatives with the a6500 (copy stand / light source) and get **positives in camera**.
 - **The RAW is never touched.** The camera writes its ARW as usual; the app adds a positive JPEG
   (and optionally a Lightroom/ACR XMP sidecar that opens the ARW pre-inverted).
-- Output follows the camera's Quality setting: RAW, RAW+JPEG or JPEG, with "keep negative JPEG" on/off.
+- Output is chosen in the app (Menu › Save): RAW+JPEG, JPEG only or RAW only.
 - **Manual controls** throughout; roll-level calibration (custom WB on the film base, exposure locked
   per roll, black/white points from the whole roll) so frames match like a lab scan.
-- Inverted **live view** if the platform allows it (being probed; see `docs/plan.md`).
+- Inverted **live view**: the camera's own image processor shows the positive (works since the early probes).
 
 ## Layout
 
@@ -67,7 +67,8 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
 - **Themes**: the app uses the Minimal look. The other 7 built-in themes and theme files from the card
   (`FILMINV/THEMES/*.JSN`, made in the desktop tool's **Themes** tab or with `filminverter theme ...`) are a
   build option: `python tool/run.py build --themes`. Release APKs leave them out.
-- Every camera setting the app changes is restored when it exits.
+- Every camera setting the app changes is restored when it exits, except the exposure settings from Lens controls
+  (see above).
 
 ## Desktop tool (Windows, macOS, Linux)
 

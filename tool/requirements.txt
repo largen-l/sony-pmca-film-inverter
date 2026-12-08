@@ -1,7 +1,8 @@
 # Running the tool from source (python tool/run.py). Tk comes with Python on Windows/macOS;
 # on Linux install it with your package manager (see `python tool/run.py doctor`).
-numpy
-pillow
-rawpy
+# Pinned so CI and release executables are built with known versions (Python 3.11); bump them deliberately.
+numpy==2.4.6
+pillow==13.0.0
+rawpy==0.28.0
 # packaging the single-file executable (python tool/package.py)
-pyinstaller
+pyinstaller==6.22.3

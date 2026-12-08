@@ -42,9 +42,9 @@ def test_merge_rejects_unknown_layout():
 
 
 def _roll(tmp_path):
-    (tmp_path / "LTL00001.ARW").write_bytes(b"raw")
-    (tmp_path / "LTL00001.DTX").write_bytes(DTX.encode())
-    (tmp_path / "LTL00001.PP3").write_bytes(b"[Version]\nVersion=353\n")
+    (tmp_path / "DSC00001.ARW").write_bytes(b"raw")
+    (tmp_path / "DSC00001.DTX").write_bytes(DTX.encode())
+    (tmp_path / "DSC00001.PP3").write_bytes(b"[Version]\nVersion=353\n")
     return tmp_path
 
 
@@ -52,30 +52,30 @@ def test_rename_keep_and_force(tmp_path, monkeypatch):
     monkeypatch.setattr(sidecars, "as_shot_wb", lambda raw: (2.0, 1.5))
     d = _roll(tmp_path)
     assert sidecars.fix(d, lambda s: None) == 2
-    xmp = (d / "LTL00001.ARW.xmp").read_bytes()
+    xmp = (d / "DSC00001.ARW.xmp").read_bytes()
     assert b"\r\n" not in xmp and b'operation="temperature"' in xmp
-    assert (d / "LTL00001.ARW.pp3").read_bytes() == b"[Version]\nVersion=353\n"
-    assert not (d / "LTL00001.DTX").exists() and not (d / "LTL00001.PP3").exists()
+    assert (d / "DSC00001.ARW.pp3").read_bytes() == b"[Version]\nVersion=353\n"
+    assert not (d / "DSC00001.DTX").exists() and not (d / "DSC00001.PP3").exists()
     lines = []
     assert sidecars.fix(d, lines.append) == 0                        # second run: its own .ARW.* files are ignored
     assert not any(s.startswith("  skip") for s in lines)
-    (d / "LTL00001.PP3").write_bytes(b"new\n")
-    (d / "LTL00001.ARW.pp3").write_bytes(b"edited\n")
+    (d / "DSC00001.PP3").write_bytes(b"new\n")
+    (d / "DSC00001.ARW.pp3").write_bytes(b"edited\n")
     assert sidecars.fix(d, lambda s: None) == 0                       # kept without --force
-    assert (d / "LTL00001.ARW.pp3").read_bytes() == b"edited\n"
+    assert (d / "DSC00001.ARW.pp3").read_bytes() == b"edited\n"
     assert sidecars.fix(d, lambda s: None, force=True) == 1
-    assert (d / "LTL00001.ARW.pp3").read_bytes() == b"new\n"
+    assert (d / "DSC00001.ARW.pp3").read_bytes() == b"new\n"
 
 
 def test_dtx_kept_until_white_balance_is_known(tmp_path, monkeypatch):
     d = _roll(tmp_path)
     monkeypatch.setattr(sidecars, "as_shot_wb", lambda raw: None)
     sidecars.fix(d, lambda s: None)
-    assert (d / "LTL00001.DTX").exists() and (d / "LTL00001.ARW.xmp").exists()
+    assert (d / "DSC00001.DTX").exists() and (d / "DSC00001.ARW.xmp").exists()
     monkeypatch.setattr(sidecars, "as_shot_wb", lambda raw: (2.0, 1.5))
     assert sidecars.fix(d, lambda s: None) == 1
-    assert not (d / "LTL00001.DTX").exists()
-    assert b'operation="temperature"' in (d / "LTL00001.ARW.xmp").read_bytes()
+    assert not (d / "DSC00001.DTX").exists()
+    assert b'operation="temperature"' in (d / "DSC00001.ARW.xmp").read_bytes()
 
 
 def test_bad_raw_does_not_stop_the_run(tmp_path, monkeypatch):
@@ -86,5 +86,5 @@ def test_bad_raw_does_not_stop_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(sidecars, "as_shot_wb", boom)
     lines = []
     assert sidecars.fix(d, lines.append) == 1                        # the .PP3 still goes through
-    assert any("skip LTL00001.DTX: truncated" in s for s in lines)
-    assert (d / "LTL00001.DTX").exists()
+    assert any("skip DSC00001.DTX: truncated" in s for s in lines)
+    assert (d / "DSC00001.DTX").exists()

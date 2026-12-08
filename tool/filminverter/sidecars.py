@@ -1,9 +1,9 @@
 """Put the camera's raw-editor sidecars under the names darktable and RawTherapee read.
 
-The camera can only create 8.3 file names, so it writes (next to each LTL00001.ARW):
-  LTL00001.XMP  Lightroom / Camera Raw  (already the right name, nothing to do)
-  LTL00001.DTX  darktable    -> LTL00001.ARW.xmp, plus the ARW's as-shot white balance (see below)
-  LTL00001.PP3  RawTherapee  -> LTL00001.ARW.pp3
+The camera can only create 8.3 file names, so it writes (next to each DSC00001.ARW):
+  DSC00001.XMP  Lightroom / Camera Raw  (already the right name, nothing to do)
+  DSC00001.DTX  darktable    -> DSC00001.ARW.xmp, plus the ARW's as-shot white balance (see below)
+  DSC00001.PP3  RawTherapee  -> DSC00001.ARW.pp3
 Run this on the copied folder, before importing it into darktable; with no folder it works in place on the card's
 DCIM (renames there and removes the camera's .DTX/.PP3). ARW and JPEG files are never touched; an existing
 .ARW.xmp/.ARW.pp3 (your edits, or the empty one darktable writes on import) is kept unless --force.

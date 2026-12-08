@@ -5,9 +5,9 @@ to each ARW, so the RAW opens as a positive in your editor. The ARW itself is al
 
 | Editor | The camera writes | After copying the card |
 |---|---|---|
-| Lightroom Classic / Lightroom / Camera Raw (Photoshop, Bridge) | `LTL00001.XMP` | nothing to do |
-| darktable | `LTL00001.DTX` | `filminverter sidecars <folder>` → `LTL00001.ARW.xmp` |
-| RawTherapee (5.9 or newer) | `LTL00001.PP3` | `filminverter sidecars <folder>` → `LTL00001.ARW.pp3` |
+| Lightroom Classic / Lightroom / Camera Raw (Photoshop, Bridge) | `DSC00001.XMP` | nothing to do |
+| darktable | `DSC00001.DTX` | `filminverter sidecars <folder>` → `DSC00001.ARW.xmp` |
+| RawTherapee (5.9 or newer) | `DSC00001.PP3` | `filminverter sidecars <folder>` → `DSC00001.ARW.pp3` |
 
 The camera can only create 8.3 file names, and darktable and RawTherapee only read `NAME.ARW.xmp` / `NAME.ARW.pp3`,
 hence the rename. For darktable the command also adds the ARW's as-shot white balance (it needs rawpy:
@@ -63,7 +63,7 @@ measurement JPEG), with darktable 5.6.2 and RawTherapee 5.13 on Windows, renderi
 
 1. On the camera: **Menu › Save: RAW+JPEG**, **Menu › Sidecars: Lightroom** (or *all three*), then load your film in
    **Menu › Film** (or *Calibrate film base*). Take a few shots: the toast says "+ 1 sidecar".
-2. Copy the card's `DCIM/<folder>` to the laptop. Each `LTL000NN.ARW` needs its `LTL000NN.XMP` in the same folder.
+2. Copy the card's `DCIM/<folder>` to the laptop. Each `DSC000NN.ARW` needs its `DSC000NN.XMP` in the same folder.
 3. Lightroom Classic: **File › Import**, pick that folder. Lightroom reads the XMP files during import.
    Already imported? Select the photos, then **Metadata › Read Metadata from File**.
 4. Open one in **Develop**. Please report:

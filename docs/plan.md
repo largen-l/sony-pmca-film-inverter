@@ -18,7 +18,7 @@ Condensed from the original planning doc (2026-11-19).
 ## Architecture
 
 - **Mode A: Develop** (first): shoot natively (all Sony manual controls, any Quality), open app,
-  pick base, batch-invert new frames → `*_POS.JPG` (+ XMP sidecar later).
+  pick base, batch-invert new frames → positives in `FILMINV/` (8.3 names: longer ones fail on the a6500) (+ XMP sidecar later).
 - **Mode B: Scan**: in-app capture (CameraEx), manual controls, roll lock, instant inverted review,
   inverted live view if possible.
 - Shared: inversion engine, roll profile (JSON on card), output writer.
@@ -66,5 +66,5 @@ The ARW is always the negative (sensor data). XMP sidecar makes it open inverted
 ## Risks
 
 Bricking risk is low for apps (Android layer, uninstallable); avoid blind writes to settings backup
-(IDs differ by body). Android 2.3 heap is small → tile/strip processing. JPEG path has a quality
+(IDs differ by body). The a6500 runs Android 4.1 with a 24 MB heap → tile/strip processing. JPEG path has a quality
 ceiling (8-bit, tone-mapped) → RAW engine later.

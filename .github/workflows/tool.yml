@@ -1,9 +1,13 @@
 # Cross-platform checks and builds for the Film Inverter desktop tool and the camera app.
-#   tests:    engine tests (+ Java/Python engine parity on Linux) + tool from source (CLI and a GUI open/close) on Linux, Windows, macOS
-#   package:  single-file executables per OS/CPU (PyInstaller), each smoke-tested
-#   distros:  the Linux executable on Debian, Fedora and Arch containers
-#   apk:      toolchain setup + camera app build on Linux x64 and arm64 (the same code path Windows/macOS use)
-#   release:  on a v* tag, attach the executables and the APK to a GitHub release
+#   tests:         engine tests (+ Java/Python engine parity on Linux) + tool from source (CLI and a GUI open/close) on Linux, Windows, macOS
+#   apk:           toolchain setup + camera app build on Linux x64 and arm64 (the same code path Windows/macOS use)
+#   Only on v* tags and manual runs (main pushes run just tests and apk):
+#   package-linux: the Linux x64 executable (PyInstaller), smoke-tested, after the engine tests on Linux
+#   package:       the other single-file executables per OS/CPU, each smoke-tested
+#   distros:       the Linux executable on Debian, Ubuntu, Fedora and Arch containers
+#   setup-check:   `setup` run from the Linux executable (network heavy, so it doesn't gate the release)
+#   release:       on a v* tag, check the version numbers and publish the Linux executable and the APK
+#   upload-extras: on a v* tag, add whichever other executables were built to that release
 name: tool
 on:
   push:
@@ -26,12 +30,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: pip install numpy pillow rawpy pytest
+      - run: pip install -r tool/requirements.txt pytest
       - run: python -m pytest -q engine/tests tool/tests
       - name: Java/Python engine parity on a synthetic roll
         if: runner.os == 'Linux'
         run: python tool/engine_parity.py
-      - run: python tool/run.py doctor || true
+      - name: Doctor report (fails without a toolchain; the output is what matters)
+        continue-on-error: true
+        run: python tool/run.py doctor
       - run: python tool/smoketest.py "python tool/run.py"
       - name: GUI opens and closes (Linux under a virtual display)
         if: runner.os == 'Linux'
@@ -41,12 +47,32 @@ jobs:
         shell: bash
         run: FI_GUI_SELFTEST=1 python tool/run.py gui
 
+  package-linux:
+    # the executable the distros jobs test and the release needs; its own job so it never waits for macOS runners
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r tool/requirements.txt pytest
+      - name: Engine tests and Java/Python parity (a failure stops the release)
+        run: python -m pytest -q engine/tests tool/tests && python tool/engine_parity.py
+      - run: python tool/package.py
+      - name: Smoke test the executable
+        run: |
+          python tool/smoketest.py dist/filminverter
+          sudo apt-get install -y -qq xvfb >/dev/null && FI_GUI_SELFTEST=1 xvfb-run -a dist/filminverter gui
+          mv dist/filminverter dist/filminverter-linux-x64
+      - uses: actions/upload-artifact@v4
+        with: { name: filminverter-linux-x64, path: dist/filminverter-linux-x64 }
+
   package:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, name: linux-x64 }
           - { os: ubuntu-22.04-arm, name: linux-arm64, optional: true }   # Raspberry Pi 4/5, ARM servers
           - { os: windows-latest, name: windows-x64 }
           - { os: windows-11-arm, name: windows-arm64, optional: true }  # Snapdragon laptops
@@ -58,7 +84,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: pip install pyinstaller numpy pillow rawpy
+      - run: pip install -r tool/requirements.txt
       - run: python tool/package.py
       - name: Smoke test the executable
         shell: bash
@@ -67,16 +93,12 @@ jobs:
           python tool/smoketest.py "$EXE"
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y -qq xvfb >/dev/null && FI_GUI_SELFTEST=1 xvfb-run -a "$EXE" gui
           else FI_GUI_SELFTEST=1 "$EXE" gui; fi       # the executable's GUI opens and closes (Tk bundled)
-          # setup from the executable: its child processes (system python3, java) must not load the bundled libraries
-          if [ "${{ matrix.name }}" = linux-x64 ]; then GITHUB_TOKEN="${{ secrets.GITHUB_TOKEN }}" "$EXE" setup; fi
           mv "$EXE" "dist/filminverter-${{ matrix.name }}$( [ "${EXE##*.}" = exe ] && echo .exe )"
       - uses: actions/upload-artifact@v4
         with: { name: "filminverter-${{ matrix.name }}", path: dist/filminverter-* }
 
   distros:
-    needs: package
-    # runs even if a macOS package job was dropped (GitHub's macOS arm64 runners are often out of capacity)
-    if: ${{ always() }}
+    needs: package-linux
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +115,22 @@ jobs:
           elif command -v dnf >/dev/null; then dnf install -y python3 python3-numpy python3-pillow;
           elif command -v pacman >/dev/null; then pacman -Syu --noconfirm python python-numpy python-pillow; fi
       - run: chmod +x dist/filminverter-linux-x64 && python3 tool/smoketest.py dist/filminverter-linux-x64
+
+  setup-check:
+    # setup from the executable: its child processes (system python3, java) must not load the bundled libraries.
+    # It downloads ~1 GB from several mirrors, so it runs after the upload and is not a release requirement.
+    needs: package-linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: filminverter-linux-x64, path: dist }
+      - uses: actions/cache@v4
+        with:
+          path: ~/FilmInverter/toolchain-linux/downloads
+          key: toolchain-exe-ubuntu-22.04-${{ github.sha }}
+          restore-keys: toolchain-exe-ubuntu-22.04-
+      - run: chmod +x dist/filminverter-linux-x64 && dist/filminverter-linux-x64 setup
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }   # GitHub API lookups: the anonymous limit is shared
 
   apk:
     strategy:
@@ -135,19 +173,47 @@ jobs:
         with: { name: FilmInverter-apk, path: build/FilmInverter/FilmInverter.apk }
 
   release:
-    # publishes whatever was built as long as the APK and the Linux checks passed; a missing macOS build can be
-    # added later with `gh release upload`
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.apk.result == 'success' && needs.distros.result == 'success' }}
-    needs: [package, apk, distros]
+    # publishes the Linux executable and the APK once they and the Linux checks passed; the other executables are
+    # added by upload-extras as their (possibly queued) runners finish
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package-linux.result == 'success' && needs.apk.result == 'success' && needs.distros.result == 'success' }}
+    needs: [package-linux, apk, distros]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the tool's __version__ and the app's versionName
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'tool'); import filminverter as f; v = 'v' + f.__version__; \
+            sys.exit(0 if v == sys.argv[1] else 'tag %s but tool/filminverter/__init__.py says %s' % (sys.argv[1], v))" "$GITHUB_REF_NAME"
+          MM=$(echo "${GITHUB_REF_NAME#v}" | cut -d. -f1,2)
+          grep -q "android:versionName=\"$MM\"" app/FilmInverter/AndroidManifest.xml \
+            || { echo "AndroidManifest.xml versionName is not $MM"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with: { name: filminverter-linux-x64, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: FilmInverter-apk, path: out }
+      - name: Create the release with the Linux executable and the APK
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          mv out/FilmInverter.apk "out/FilmInverter-${GITHUB_REF_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "The camera app APK and the desktop tool executables built for this version (Linux always; Windows and macOS are added as their builds finish). See README for install steps."
+
+  upload-extras:
+    # the Windows, macOS and ARM executables; a runner that never starts only leaves its file out
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success' }}
+    needs: [release, package]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
-      - name: Create the release with the executables and the APK
+        continue-on-error: true                     # nothing to download when every leg failed
+        with: { pattern: "filminverter-*", path: out, merge-multiple: true }
+      - name: Add the executables to the release
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
-          mv out/FilmInverter.apk "out/FilmInverter-${GITHUB_REF_NAME}.apk"
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --notes "Desktop tool executables (Windows, macOS, Linux) and the camera app APK. See README for install steps."
+          rm -f out/filminverter-linux-x64            # already in the release
+          ls out/* >/dev/null 2>&1 || { echo "no other executables were built"; exit 0; }
+          gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
