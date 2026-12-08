@@ -198,7 +198,7 @@ jobs:
         run: |
           mv out/FilmInverter.apk "out/FilmInverter-${GITHUB_REF_NAME}.apk"
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --notes "The camera app APK and the desktop tool executables built for this version (Linux always; Windows and macOS are added as their builds finish). See README for install steps."
+            --notes "Not tested on the camera yet: see docs/testing.md for what is pending (these notes are updated once it has been). The camera app APK and the desktop tool executables built for this version (Linux always; Windows and macOS are added as their builds finish). See README for install steps."
 
   upload-extras:
     # the Windows, macOS and ARM executables; a runner that never starts only leaves its file out

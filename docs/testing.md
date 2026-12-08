@@ -6,6 +6,8 @@ its section here is updated as results come in.
 
 ## v0.37.0: review fixes (2026-12-08)
 
+**Not tested on the camera yet.**
+
 A full code review of 0.36 found 75 items; this release fixes them. What changes for you:
 
 - **No changes while busy:** while a shot is saving or a calibration runs, the curve, white balance, mode and
