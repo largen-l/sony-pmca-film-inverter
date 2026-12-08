@@ -4,6 +4,63 @@ What was tested, on what, and what came out. The summary table is in the README 
 this file has the details. Newest first. Every release is published before its hardware testing finishes, and
 its section here is updated as results come in.
 
+## v0.37.0: review fixes (2026-12-08)
+
+A full code review of 0.36 found 75 items; this release fixes them. What changes for you:
+
+- **No changes while busy:** while a shot is saving or a calibration runs, the curve, white balance, mode and
+  exposure controls (and Film, Save, Silent shutter, Lens controls, Circle shape, Reset roll) only say "Busy".
+- **Focus and lenses:** half-press autofocus works again after a shot; an adapted lens that is slow to answer
+  after a shot is still treated as electronic; after one 15 s lens timeout (manual lens mounted) later shots don't wait.
+- **Calibration:** a failed calibration goes back to the best measured (or previous) white balance; measurements
+  work with Save: RAW only; the G–M tolerance no longer counts the step's color-temperature change.
+- **Saved files:** FILMS.TXT and ROLL.TXT are written safely (temporary file, then renamed); an unreadable
+  FILMS.TXT is never overwritten. Old ROLL.TXT values are range-checked.
+- **Controls and screens:** f/ and shutter stepping no longer overshoot; shutter labels from 1/4 s to 1 s are
+  correct; the menu and toasts show on top of the log; Review follows Flip and copes with fast dial turns;
+  sliders don't reset on a quick second drag; the theme choice survives restarts.
+- **Develop:** works without a film border (base from the brightest unclipped pixels, like the desktop engine),
+  refuses all-clipped frames, and never overwrites an existing FILMINV file. The app's own captures are skipped.
+- **Pause and exit:** pausing during a shot or calibration no longer reopens the camera; leaving the app restores
+  the camera's own white balance, file format and focus mode. The log is written in order and complete.
+- **Desktop tool and CI:** decompiled output stays in `toolchain/`; pinned dependencies and reference sources;
+  `install` works without the build toolchain; Linux udev rule uses `uaccess`; Java/Python engine parity runs in
+  CI; releases are checked against the version numbers.
+
+Pending on the camera:
+
+| Test | Result |
+|---|---|
+| While "Saving..." or a calibration runs: center button, dials and d-pad only show "Busy"; curve, WB and mode don't change; Menu, Guides and Show log still work; Film, Save, Silent shutter, Lens controls, Circle shape and Reset roll show "Busy" | pending |
+| AF lens on the LA-EA2, Lens controls off: full press in one motion, then half-press after the shot autofocuses (also when the log says "no lens info") | pending |
+| Calibrate with the LA-EA2 lens: shots are found even after a long "lens answered after" wait, no "no new JPG after 15000 ms" | pending |
+| Calibrate with Save: RAW only: measurements work, any fallback shot is RAW+JPEG | pending |
+| Failed calibration (lens covered): Temp and G–M go back to the previous or best measured value | pending |
+| Calibrate the film base: log shows a G–M limit near 0.05 (not 0.10); check whether it saves as neutral | pending |
+| FILMS.TXT and ROLL.TXT survive an app restart; no FILMS.TMP or ROLL.TMP left on the card; ROLL.TXT from 0.36 loads with the same values | pending |
+| Optional: a broken copy of FILMS.TXT shows "FILMS.TXT unreadable" and a calibration doesn't change it | pending |
+| Calibrate, reset Temp, A–B and G–M, capture RAW+JPEG with sidecars on: toast says "no sidecars: base white balance not active" | pending |
+| Pause the app (power save, mode dial, USB) during a shot and during a calibration: live view comes back; leaving restores the camera's WB, file format and focus mode | pending |
+| Focus held: several shots in a row stay in manual focus; leaving the app goes back to AF; a failed half-press AF says focus stays where the search stopped | pending |
+| Drag Temp, A–B and G–M quickly: live view follows smoothly; leaving right after a shot restores the camera's own WB | pending |
+| Lens controls: 3 quick dial clicks on f/ and shutter move exactly 3 thirds; f/ steps the right way even when turned while it shows "f/-" | pending |
+| Shutter from 1/4 s to 1 s reads 1/4, 0.3", 0.4", 0.5", 0.6", 0.8", 1" | pending |
+| Electronic lens, then a lens without contacts in the same session: first shot waits 15 s, later shots don't | pending |
+| EV in M with fixed ISO still shows "EV has no effect" once; f/, shutter and ISO step as before | pending |
+| Show log, then MENU: menu on top and usable; log follows new lines; Film/Save/Sidecars toasts show over the menu | pending |
+| Minimal theme with Lens controls on: toasts stay below the f/ and shutter pill | pending |
+| Flip on, Review: d-pad follows the flipped screen, dials unchanged; keys, dials, center, menu, shutter and half-press work normally and flipped | pending |
+| Review: spin quickly through 10+ positives: no crash, no "(could not open)", last frame shown | pending |
+| Sliders: drag Black, release, drag again quickly: no reset; two quick taps still reset | pending |
+| Theme (themes build): selection survives a restart and a new theme file; a corner radius over 40 draws as 40 | pending |
+| Circle shape steps as before; first-start layout matches 0.36 | pending |
+| Develop newest frame: a RAW+JPEG negative shot outside the app develops (with or without film border; colors may differ slightly without one); the app's own POS/NEG shots are skipped; a second develop says the file exists; no DEVELOP.TMP left | pending |
+| Develop an all-clipped frame (bare light): "is all bare light (clipped)" toast, no file written | pending |
+| Gamma row and live view look normal | pending |
+| FIPROBE.TXT: all lines in time order, including onPause and settings-restored at the end; first line says "=== Film Inverter 0.37" | pending |
+| Desktop: "Download latest release + install" on a PC without setup fetches only Sony-PMCA-RE and installs | pending |
+| CI on the v0.37.0 tag: release appears without waiting for macOS, extra executables attached, version check passes | pending |
+
 ## v0.36.0: d-pad with Flip; calibration at the G–M step limit (2026-12-02)
 
 - With Flip display on, the d-pad's right key stepped up like the left key, for every row (aperture, Black,
