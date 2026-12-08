@@ -61,7 +61,7 @@ it can't apply; Develop explains that it needs a negative (NEG mode or a shot ou
 | Lens recognized again after the lens info dropped out mid-session | ✅ "recognized from its aperture range" |
 | EV in M with a fixed ISO | ✅ says it has no effect (⚠️ the message repeats on every step) |
 | Captures back to ~6 s | ✅ |
-| Develop newest frame (a frame shot in NEG) | ✅ positive saved to FILMINV/, edge -0.69° |
+| Develop newest frame (a frame shot in NEG) | ✅ positive saved to FILMINV/, edge -0.69° (the app's own NEG captures are skipped since 0.28, so this was most likely an older frame shot outside the app) |
 | Calibrate film base (Kodak Gold 200) | ✅ neutral in 2 shots: 2800 K, G1, saved as a new film "Film 2" (rename in FILMS.TXT). A repeat run ended "close (check)", 3%/7% off |
 | Check alignment | ✅ tilt 0.61° |
 | Desktop tool `card find` / `card logs` on Linux ARM64 (Debian 13 VM, camera in Mass Storage, card mounted under /mnt) | ✅ found the card, copied the log and FILMINV (12 files) |

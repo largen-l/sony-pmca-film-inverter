@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
  * Themed slider, drawn in one onDraw (only redrawn when the value changes). The track is inset from both ends
@@ -26,7 +27,8 @@ public class Slider extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
     private Listener listener;
-    private long lastUp;
+    private long lastUp, downAt;                 // lastUp: end of the last tap (0: none), for the double-tap reset
+    private boolean moved;
     private float downX;
     private int downValue;
     private static final int INSET = 22;   // px kept clear at each end of the track
@@ -106,7 +108,9 @@ public class Slider extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int a = e.getAction() & MotionEvent.ACTION_MASK;
-        if (a == MotionEvent.ACTION_DOWN) { downX = e.getX(); downValue = value; }
+        if (a == MotionEvent.ACTION_DOWN) { downX = e.getX(); downValue = value; downAt = System.currentTimeMillis(); moved = false; }
+        if (a == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - downX) > ViewConfiguration.get(getContext()).getScaledTouchSlop())
+            moved = true;
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
             int v;
             if (style == RULER) {                                   // drag the scale: left = higher, like a dial
@@ -126,7 +130,9 @@ public class Slider extends View {
         }
         if (a == MotionEvent.ACTION_UP) {
             long t = System.currentTimeMillis();
-            if (t - lastUp < 350) {
+            boolean tap = !moved && t - downAt < 250;               // only two taps reset, never two quick drags
+            if (!tap) lastUp = 0;
+            else if (lastUp > 0 && t - lastUp < 350) {
                 lastUp = 0;
                 if (listener != null) listener.onReset();
             } else {
@@ -134,6 +140,7 @@ public class Slider extends View {
             }
             return true;
         }
+        if (a == MotionEvent.ACTION_CANCEL) { lastUp = 0; return true; }
         return super.onTouchEvent(e);
     }
 }

@@ -44,7 +44,7 @@ tone curve, so live view and captured JPEGs are positives (the RAW stays the unt
   *Film* (saved base measurements, one per film: choosing one loads its white balance and black point with no shots; calibrating saves to the selected film, or as a new "Film N". Names can be edited in `FILMINV/FILMS.TXT`), *Check alignment* (measures the film edge angle and says which way to rotate), *Review captures*
   (browse the positives the app made; left/right or the dials, or tap the screen's left/right third), alignment guides,
   2 s capture delay, silent shutter, display flip, *Develop newest frame* (in-camera positive of the
-  newest RAW+JPEG negative, auto-cropped), log, reset roll, exit.
+  newest RAW+JPEG negative shot outside the app, auto-cropped), log, reset roll, exit.
 - **Lens controls** (Menu, off by default; for lenses with electronic contacts): adds an *Exposure ›* page of
   chips for **f/**, **Shutter**, **ISO** and **EV**, a status pill with the current exposure, and autofocus on a
   shutter half-press. Aperture moves in A/M mode and shutter speed in S/M (the mode dial is physical; the app

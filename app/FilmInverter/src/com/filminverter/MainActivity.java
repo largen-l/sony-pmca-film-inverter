@@ -75,6 +75,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     // ------------------------------------------------------------------ settings / roll profile
     private List<Theme> themes;
     private int themeIdx;
+    /** The chosen theme as "source/name" (stable when theme files are added); null until one was chosen. */
+    private String themeKey;
     private int flipMode;                         // 0 normal, 1 upside down (window rotation)
     private boolean guidesOn, silent;
     /** Menu › Save: 0 RAW+JPEG, 1 JPEG only, 2 RAW only (storage-fmt while the app runs; restored on exit). */
@@ -149,6 +151,11 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         List<String> errs = new ArrayList<String>();
         themes = Theme.all(new File(card, "FILMINV/THEMES"), errs);
         themeIdx = Math.max(0, Math.min(themes.size() - 1, themeIdx));
+        if (themeKey != null) {                                       // not found (file removed, no-themes build):
+            int found = 0;                                            // Minimal for now, the stored choice is kept
+            for (int i = 0; i < themes.size(); i++) if (themeKey.equals(themeKey(themes.get(i)))) found = i;
+            themeIdx = found;
+        } else if (BuildOptions.THEMES) themeKey = themeKey(themes.get(themeIdx));   // migrate the old list index once
         buildUi();
         applyWindowFlip();
         out("=== Film Inverter 0.36, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
@@ -219,7 +226,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     // Review captures: full-screen viewer over the live view (Menu › Review captures, or the playback button)
     private boolean reviewOpen;
     private final List<File> reviewFiles = new ArrayList<File>();
-    private int reviewIdx, reviewSeq;
+    private int reviewIdx;
+    private volatile int reviewSeq;                         // the newest review request; the worker skips older ones
+    /** One decode at a time for review (24 MB heap): fast browsing queues requests, and stale ones are skipped. */
+    private java.util.concurrent.ExecutorService reviewWorker;
     private OverlayViews.Photo reviewPhoto;
     private TextView reviewCaption;
     private float picL = 50, picR = 590;                             // the picture's x range in mockup space
@@ -480,17 +490,18 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         else if ("safelight".equals(layout)) layoutSafelight(t);
         else layoutMinimal(t);
 
-        // on top in every layout, never hidden: toast, menu, log
+        // on top in every layout, never hidden, bottom to top: log, menu, toast (the menu takes taps over the log,
+        // and toasts stay readable over the menu)
         collect = false;
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        tl.topMargin = Y(toastTop); tl.leftMargin = X(24); tl.rightMargin = X(24);
-        root.addView(toast, tl);
-        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(X(300), -2, Gravity.BOTTOM | Gravity.LEFT);
-        ml.bottomMargin = Y(menuBottom); ml.leftMargin = X(menuLeft); ml.topMargin = Y(8);
-        root.addView(menuScroll, ml);
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -1);
         ll.bottomMargin = Y(112);
         root.addView(logScroll, ll);
+        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(X(300), -2, Gravity.BOTTOM | Gravity.LEFT);
+        ml.bottomMargin = Y(menuBottom); ml.leftMargin = X(menuLeft); ml.topMargin = Y(8);
+        root.addView(menuScroll, ml);
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        tl.topMargin = Y(toastTop); tl.leftMargin = X(24); tl.rightMargin = X(24);
+        root.addView(toast, tl);
         collect = true;
 
         menuPanel.setBackgroundDrawable(shape(t.bar | 0xff000000, t.chipBorder, t.radius));
@@ -750,7 +761,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         LinearLayout.LayoutParams r2p = lp(-1, -2); r2p.topMargin = Y(8);
         sheet.addView(row2, r2p);
         put(sheet, 0, 312, 640, 168);
-        menuLeft = 12; menuBottom = 172; toastTop = 64;
+        menuLeft = 12; menuBottom = 172; toastTop = lensControls ? 96 : 64;   // below the exposure row at y=56
     }
 
     // ------------------------------------------------------------------ 4 Glass: floating translucent controls
@@ -1345,13 +1356,13 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             lensControls = !lensControls; savePrefs();
             if (lensControls) {
                 synchronized (MainActivity.this) { if (cameraEx != null) exposure.attach(cameraEx, true); }
-                showToast(exposure.electronicLens() ? "Lens controls for " + exposure.lensName() + ": tap Exposure ›"
-                        : "No electronic lens found: aperture needs a lens with contacts");
             } else {
                 exposure.detach();
                 if (row >= ROW_EXP) row = ROW_BLACK;
             }
-            if ("scope".equals(layout)) buildOverlay(); else refreshRow(); } });   // Scope lists the exposure rows
+            buildOverlay();                       // Scope lists the exposure rows; the toast clears the exposure row
+            if (lensControls) showToast(exposure.electronicLens() ? "Lens controls for " + exposure.lensName() + ": tap Exposure ›"
+                    : "No electronic lens found: aperture needs a lens with contacts"); } });
         addMenu("Controls: " + (autoHide ? "hide when idle" : "always shown"), new Action() { public void run() {
             autoHide = !autoHide; savePrefs(); poke(); } });
         addMenu("Circle shape: " + aspectPct + "% wide", new Action() { public void run() {
@@ -1359,13 +1370,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             aspectPct = aspectPct <= 75 ? 100 : aspectPct - 5; savePrefs(); applyAspect();
             showToast("Circle shape " + aspectPct + "%: pick what looks round"); } });
         if (BuildOptions.THEMES) addMenu("Theme: " + themes.get(themeIdx).name, new Action() { public void run() {
-            themeIdx = (themeIdx + 1) % themes.size(); savePrefs(); applyTheme();
+            themeIdx = (themeIdx + 1) % themes.size(); themeKey = themeKey(themes.get(themeIdx)); savePrefs(); applyTheme();
             showToast("Theme " + themes.get(themeIdx).name + " (" + themes.get(themeIdx).source + ")"); } });
         addMenu("Flip display: " + (flipMode == 1 ? "on" : "off"), new Action() { public void run() {
             flipMode = 1 - flipMode; savePrefs(); applyWindowFlip(); } });
         addMenu("Develop newest frame", new Action() { public void run() { runAsync(new Runnable() { public void run() { developNewest(); } }); } });
         addMenu(logScroll.getVisibility() == View.VISIBLE ? "Hide log" : "Show log", new Action() { public void run() {
-            logScroll.setVisibility(logScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); } });
+            logScroll.setVisibility(logScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            scrollLogToEnd(); } });
         addMenu("Reset roll (levels + WB)", new Action() { public void run() {
             if (busyNow()) return;
             inLo = 0; inHi = 1023; gammaX100 = 85; wbActive = false; temp = 5500; shiftAB = 0; shiftGM = 0;
@@ -1432,11 +1444,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         int scan = e.getScanCode();
         boolean play = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_PLAY;
         if (reviewOpen) {
-            boolean fwd = isNext(scan) || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_DOWN;
-            boolean back = isPrev(scan) || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_UP;
-            boolean arrow = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_RIGHT || scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_LEFT
-                    || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_LEFT;
-            if (flipMode == 1 && arrow) { boolean f = fwd; fwd = back; back = f; }   // the four-way keys follow the flipped screen
+            boolean[] k = fourWay(scan, keyCode);                    // the four-way keys follow the flipped screen
+            boolean fwd = dialNext(scan) || k[3] || k[1];             // right or down
+            boolean back = dialPrev(scan) || k[2] || k[0];            // left or up
             if (fwd) reviewStep(+1);
             else if (back) reviewStep(-1);
             else if (isHalfPress(scan)) return true;
@@ -1463,12 +1473,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
         // With Flip on the screen is upside down, so the four-way keys follow what the screen shows: the key at
         // the top of the camera body (now at the bottom of the picture) moves down. The dials are not flipped.
-        boolean flip = flipMode == 1;
-        boolean up = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_UP || keyCode == KeyEvent.KEYCODE_DPAD_UP;
-        boolean down = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_DOWN || keyCode == KeyEvent.KEYCODE_DPAD_DOWN;
-        boolean right = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-        boolean left = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_LEFT;
-        if (flip) { boolean u = up; up = down; down = u; boolean r = right; right = left; left = r; }
+        boolean[] k = fourWay(scan, keyCode);
+        boolean up = k[0], down = k[1], left = k[2], right = k[3];
         if (up) {
             if (menuOpen) { menuSel = (menuSel + menuItems.size() - 1) % menuItems.size(); styleMenu(); } else selectRow(row - 1);
             return true;
@@ -1479,13 +1485,29 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
         // Dials only here: isNext/isPrev also match the left/right keys, which skipped the Flip swap above, so with
         // Flip on the right key stepped up like the left one (0.35: "aperture only goes up with the d-pad").
-        boolean dialNext = scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_CLOCKWISE
-                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_CLOCKWISE;
-        boolean dialPrev = scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_COUNTERCW
-                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_COUNTERCW;
-        if (right || dialNext) { if (!menuOpen) stepRow(+1); return true; }
-        if (left || dialPrev) { if (!menuOpen) stepRow(-1); return true; }
+        if (right || dialNext(scan)) { if (!menuOpen) stepRow(+1); return true; }
+        if (left || dialPrev(scan)) { if (!menuOpen) stepRow(-1); return true; }
         return super.onKeyDown(keyCode, e);
+    }
+
+    /** {up, down, left, right} as the screen shows them: swapped when Flip is on. Shared by live view and review. */
+    private boolean[] fourWay(int scan, int keyCode) {
+        boolean up = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_UP || keyCode == KeyEvent.KEYCODE_DPAD_UP;
+        boolean down = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_DOWN || keyCode == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean left = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_LEFT;
+        boolean right = scan == com.sony.scalar.sysutil.ScalarInput.ISV_KEY_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (flipMode == 1) return new boolean[]{down, up, right, left};
+        return new boolean[]{up, down, left, right};
+    }
+
+    private static boolean dialNext(int scan) {
+        return scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_CLOCKWISE
+                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_CLOCKWISE;
+    }
+
+    private static boolean dialPrev(int scan) {
+        return scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_1_COUNTERCW
+                || scan == com.sony.scalar.sysutil.ScalarInput.ISV_DIAL_2_COUNTERCW;
     }
 
     @Override
@@ -1533,7 +1555,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             silent = p.getBoolean("silent", false);
             saveMode = Math.max(0, Math.min(2, p.getInt("save", 0)));
             sidecarMode = p.getInt("sidecars", 0);
-            themeIdx = p.getInt("theme", 0);
+            themeIdx = p.getInt("theme", 0);                           // older builds: list index (see themeKey)
+            themeKey = p.getString("themeKey", null);
             lensControls = p.getBoolean("lens", false);
             autoHide = p.getBoolean("autohide", true);
             aspectPct = p.getInt("aspect2", 80);                       // owner: 80% looks round (0.20)
@@ -1542,11 +1565,13 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } catch (Throwable ignored) {}
     }
 
+    private static String themeKey(Theme t) { return t.source + "/" + t.name; }
+
     private void savePrefs() {
         try {
             getSharedPreferences("fi", MODE_PRIVATE).edit().putInt("flip2", flipMode).putBoolean("guides", guidesOn)
-                    .putInt("delay", delaySec).putBoolean("silent", silent).putInt("theme", themeIdx)
-                    .putBoolean("lens", lensControls).putBoolean("autohide", autoHide).putInt("aspect2", aspectPct)
+                    .putInt("delay", delaySec).putBoolean("silent", silent)
+                    .putString("themeKey", themeKey).putBoolean("lens", lensControls).putBoolean("autohide", autoHide).putInt("aspect2", aspectPct)
                     .putInt("calTemp", calTemp).putInt("calGm", calGm)
                     .putInt("save", saveMode).putInt("sidecars", sidecarMode).commit();
         } catch (Throwable ignored) {}
@@ -1652,7 +1677,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             stock = f.optString("name");
             temp = f.optInt("temp", temp); shiftGM = f.optInt("gm", 0); shiftAB = f.optInt("ab", 0);
             baseCodes[0] = f.optInt("baseR", 0); baseCodes[1] = f.optInt("baseG", 0); baseCodes[2] = f.optInt("baseB", 0);
-            inHi = Math.max(inLo + 64, Math.min(1023, f.optInt("inHi", inHi)));
+            setBlackKeepingSpan(f.optInt("inHi", inHi));
+            clampRoll();
             applyWb();
             requestCurve();
             refreshRow();
@@ -1693,7 +1719,26 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             shiftAB = o.optInt("ab", 0); shiftGM = o.optInt("gm", 0);
             stock = o.optString("stock", "");
             baseCodes[0] = o.optInt("baseR", 0); baseCodes[1] = o.optInt("baseG", 0); baseCodes[2] = o.optInt("baseB", 0);
+            double g = o.optDouble("gamma", 85);                        // written by hand as 0.85 (the UI's unit)?
+            gammaX100 = (int) Math.round(g < 10 ? g * 100 : g);
         } catch (Throwable t) { err("load roll", t); }
+        clampRoll();
+    }
+
+    /** Keeps hand-edited ROLL.TXT / FILMS.TXT values in the sliders' ranges (gamma 0 gave a black live view). */
+    private void clampRoll() {
+        gammaX100 = Math.max(50, Math.min(250, gammaX100));
+        inLo = Math.max(0, Math.min(1015, inLo));
+        inHi = Math.max(inLo + 8, Math.min(1023, inHi));
+        temp = Math.max(2500, Math.min(9900, temp));
+        shiftAB = Math.max(-32, Math.min(32, shiftAB));
+        shiftGM = Math.max(-32, Math.min(32, shiftGM));
+    }
+
+    /** Black point = x, at least 64 codes above White, never above 1023 (lowers White instead when needed). */
+    private void setBlackKeepingSpan(int x) {
+        inHi = Math.min(1023, Math.max(inLo + 64, x));
+        if (inHi - inLo < 64) inLo = Math.max(0, inHi - 64);
     }
 
     private void saveRoll() {
@@ -1779,6 +1824,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                     x = Math.max(0, Math.min(1, x));
                     v = (int) Math.round(1023 * Math.pow(x, 1.0 / g));
                 }
+                v = Math.max(0, Math.min(1023, v));                // 10-bit table: never 0xFFFF from a bad gamma
                 b[2 * i] = (byte) v;
                 b[2 * i + 1] = (byte) (v >> 8);
             }
@@ -1933,7 +1979,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 ShotResult r = shoot(15000, rawOnly);
                 File shown = r.file != null ? r.file : r.raw;
                 out("capture saved: " + (r.file == null ? "no JPEG" : r.file.getName()) + ", " + (r.raw == null ? "no RAW" : r.raw.getName()));
-                if (r.file != null) rememberSkip(r.file.getName());
+                if (r.file != null) rememberSkip(r.file);    // NEG captures too: their JPEG has the levels curve
                 if (pos && shown != null) appendLine("FILMINV/POSITIVE.TXT", relPath(shown));
                 String side = "";
                 if (r.raw != null && sidecarMode != 0) side = writeSidecars(r.raw, side0, sideOk);
@@ -2177,8 +2223,12 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
     }
 
-    /** JPEGs that are not plain negatives (positive captures, measurement shots): the engine skips them. */
-    private void rememberSkip(String name) { appendLine("FILMINV/CAPTURED.TXT", name.toUpperCase()); }
+    /**
+     * JPEGs that are not plain negatives: every capture of the app (positives, and NEG captures, which carry the
+     * levels and gamma curve) and measurement shots. Develop skips them. Stored as the path on the card, so a plain
+     * negative with the same 8.3 name in another folder is not skipped (older lists hold bare names).
+     */
+    private void rememberSkip(File f) { appendLine("FILMINV/CAPTURED.TXT", relPath(f).toUpperCase()); }
 
     /** Path on the card, e.g. DCIM/11361121/LTL00016.JPG. */
     private String relPath(File f) {
@@ -2291,7 +2341,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (r.raw != null) appendLine("FILMINV/MEASURE.TXT", relPath(r.raw));
             File jpg = r.file;
             if (jpg == null) throw new IllegalStateException("no measurement JPEG appeared");
-            rememberSkip(jpg.getName());
+            rememberSkip(jpg);
             appendLine("FILMINV/MEASURE.TXT", relPath(jpg));
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
@@ -2442,7 +2492,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (Math.abs(1e6 / temp - bestM) >= 1 || shiftGM != bestG) setWbMired(bestM, bestG);
             System.arraycopy(bestCodes, 0, baseCodes, 0, 3);
             int baseIn = Math.round(Math.max(bestCodes[0], Math.max(bestCodes[1], bestCodes[2])) * 1023f / 255f);
-            inHi = Math.max(inLo + 64, Math.min(1023, baseIn - 8));
+            setBlackKeepingSpan(baseIn - 8);
             requestCurve();
             saveRoll();
             refreshRow();
@@ -2624,12 +2674,14 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         final int seq = ++reviewSeq;
         final String where = f.getParentFile().getName() + "/" + f.getName();
         reviewCaption.setText((reviewIdx + 1) + " / " + reviewFiles.size() + "   " + where + "   loading…");
-        new Thread(new Runnable() { public void run() {
+        if (reviewWorker == null) reviewWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        reviewWorker.execute(new Runnable() { public void run() {
+            if (seq != reviewSeq) return;                   // browsed on (or closed) before this one started
             Bitmap bm = null;
             long t0 = System.currentTimeMillis();
             try { bm = embeddedPreview(f); } catch (Throwable t) { err("review preview " + where, t); }
             if (bm != null) out("review: " + where + " preview " + bm.getWidth() + "x" + bm.getHeight() + " in " + (System.currentTimeMillis() - t0) + " ms");
-            if (bm == null) try {
+            if (bm == null && seq == reviewSeq) try {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inJustDecodeBounds = true;
                 BitmapFactory.decodeFile(f.getAbsolutePath(), o);
@@ -2647,11 +2699,12 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 reviewCaption.setText((reviewIdx + 1) + " / " + reviewFiles.size() + "   " + where
                         + (shown == null ? "   (could not open)" : "") + "      ◀ ▶ browse · MENU back");
             } });
-        } }).start();
+        } });
     }
 
     // ================================================================== develop (in-camera positive, Mode A seed)
-    /** Newest RAW+JPEG pair that is a plain negative -> /FILMINV/<same 8.3 name>.JPG, auto-cropped, 1/4 size. */
+    /** Newest RAW+JPEG pair that is a plain negative (shot outside the app) -> /FILMINV/<same 8.3 name>.JPG, auto-cropped,
+     *  1/4 size. */
     private void developNewest() {
         File best = null;
         java.util.Set<String> skip = skipList();
@@ -2661,14 +2714,21 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (fs == null) continue;
             for (File f : fs) {
                 String n = f.getName();
-                if (!n.toUpperCase().endsWith(".JPG") || skip.contains(n.toUpperCase())) continue;
+                if (!n.toUpperCase().endsWith(".JPG") || skip.contains(n.toUpperCase())
+                        || skip.contains(relPath(f).toUpperCase())) continue;
                 File arw = new File(d, n.substring(0, n.length() - 4) + ".ARW");
                 if (arw.exists() && (best == null || f.lastModified() > best.lastModified())) best = f;
             }
         }
         if (best == null) {
-            showToast("No negative to develop: the app's captures are positives already. Shoot in NEG (Center button) "
-                    + "or outside the app, in RAW+JPEG");
+            showToast("No negative to develop: the app's own captures (POS and NEG) are skipped. Shoot the negative "
+                    + "outside the app, in RAW+JPEG");
+            return;
+        }
+        File dir = new File(card, "FILMINV");
+        File dst = new File(dir, best.getName().toUpperCase());
+        if (dst.exists()) {                                  // 8.3 names repeat across folders: never overwrite
+            showToast("FILMINV/" + dst.getName() + " exists already: move it off the card to develop " + relPath(best));
             return;
         }
         showToast("Developing " + best.getName() + "…");
@@ -2678,6 +2738,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             d.inSampleSize = 4;
             d.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap bm = BitmapFactory.decodeFile(best.getAbsolutePath(), d);
+            if (bm == null) { showToast("Could not read " + best.getName()); return; }
             int w = bm.getWidth(), h = bm.getHeight();
             int[] px = new int[w * h];
             bm.getPixels(px, 0, w, 0, 0, w, h);
@@ -2692,9 +2753,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             Bitmap full = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
             px = null;
             Bitmap out = Bitmap.createBitmap(full, fr.x0, fr.y0, fr.x1 - fr.x0, fr.y1 - fr.y0);   // auto-crop
-            File dir = new File(card, "FILMINV");
             dir.mkdirs();
-            File dst = new File(dir, best.getName().toUpperCase());
             FileOutputStream fo = new FileOutputStream(dst);
             try { out.compress(Bitmap.CompressFormat.JPEG, 92, fo); } finally { fo.close(); }
             if (out != full) out.recycle();
@@ -2745,6 +2804,17 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (logText == null) return;
             logText.append(s + "\n");
             if (logText.length() > 20000) logText.setText(logText.getText().subSequence(10000, logText.length()));
+            scrollLogToEnd();
+        } });
+    }
+
+    /** Keeps the newest log line in view while the log is shown (after the next layout). */
+    private void scrollLogToEnd() {
+        final ScrollView ls = logScroll;
+        if (ls == null || ls.getVisibility() != View.VISIBLE) return;
+        ls.post(new Runnable() { public void run() {
+            View c = ls.getChildAt(0);
+            if (c != null) ls.scrollTo(0, Math.max(0, c.getHeight() - ls.getHeight()));
         } });
     }
 

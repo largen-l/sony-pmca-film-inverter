@@ -8,6 +8,7 @@ import com.sony.scalar.hardware.CameraEx;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Exposure and lens controls for electronic lenses (Menu › Lens controls), the way the camera's own
@@ -236,6 +237,12 @@ final class Exposure {
         if (cam == null) return;
         switch (kind) {
             case F: case SHUTTER:
+                if (target >= 0 && targetKind == kind) {
+                    // A run is already stepping this control: move its goal only, so the 300 ms pace and the
+                    // wait for the listener still apply (quick clicks used to each send a step and overshoot).
+                    target = pos; tries = 0;
+                    break;
+                }
                 target = pos; targetKind = kind; tries = 0; stuck = 0;
                 ui.removeCallbacks(stepper);
                 ui.post(stepper);
@@ -254,7 +261,8 @@ final class Exposure {
     void step(int kind, int dir) {
         if (cam == null) return;
         int[] r = range(kind);
-        setFromSlider(kind, clamp(r[1] + dir, 0, r[0]));
+        int base = (target >= 0 && targetKind == kind) ? target : r[1];   // accumulate on a pending target
+        setFromSlider(kind, clamp(base + dir, 0, r[0]));
     }
 
     /** Double-tap: ISO Auto, EV 0; f/ and shutter have no "auto" here (that is the mode dial). */
@@ -299,7 +307,7 @@ final class Exposure {
     private final Runnable stepper = new Runnable() {
         public void run() {
             CameraEx x = cam;
-            if (x == null || target < 0) return;
+            if (x == null || target < 0) { target = -1; return; }   // target >= 0 means a run is active
             int cur = range(targetKind)[1];
             if (cur == target || tries >= 40) { target = -1; return; }
             if (stuck >= 4) {
@@ -387,12 +395,14 @@ final class Exposure {
     static String shutterLabel(int n, int d) {
         if (n <= 0 || d <= 0) return "–";
         if (n >= BULB) return "BULB";
-        if (n >= d) { double s = (double) n / d; return fmt(s) + "\""; }
-        return "1/" + Math.round((double) d / n);
+        if (n == 1 && d > 1) return "1/" + d;
+        double s = (double) n / d;
+        if (s >= 0.3) return fmt(s) + "\"";                      // Sony shows 0.4"-0.8" as decimals
+        return "1/" + Math.round(1 / s);
     }
 
     private static String fmt(double v) {
-        return Math.abs(v - Math.round(v)) < 0.05 ? String.valueOf(Math.round(v)) : String.format("%.1f", v);
+        return Math.abs(v - Math.round(v)) < 0.05 ? String.valueOf(Math.round(v)) : String.format(Locale.US, "%.1f", v);
     }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
