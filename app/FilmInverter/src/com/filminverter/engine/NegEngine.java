@@ -12,13 +12,13 @@ package com.filminverter.engine;
  * Roll-level black/white points come from per-channel 256-bin histograms, which can
  * be accumulated frame by frame (tile by tile) without holding images in memory.
  *
- * Pure Java 7, no Android dependencies, so it is unit-tested on the desktop JVM.
+ * Java 8 source, no Android imports, so it is unit-tested on the desktop JVM.
  * Pixels are packed ARGB ints (android.graphics.Bitmap#getPixels layout).
  */
 public final class NegEngine {
 
     public static final int FILM_C41 = 0;
-    public static final int FILM_BW = 1;
+    public static final int FILM_BW = 1;      // not built here yet: negengine.py's B&W mode (buildLuts refuses it)
     public static final int FILM_SLIDE = 2;
 
     private static final double EPS = 1e-6;
@@ -48,6 +48,9 @@ public final class NegEngine {
     private static final double[] LIN = new double[256];
     static { for (int i = 0; i < 256; i++) LIN[i] = srgbToLinear(i / 255.0); }
 
+    /** Linear value of an 8-bit sRGB code. */
+    public static double linear(int code) { return LIN[code]; }
+
     /** Density of an 8-bit code value for one channel given the base (linear). */
     static double density(int code, double base) {
         double t = LIN[code] / Math.max(base, EPS);
@@ -70,6 +73,44 @@ public final class NegEngine {
         double[] b = new double[3];
         for (int ch = 0; ch < 3; ch++) b[ch] = LIN[percentileCode(h[ch], n, 50.0)];
         return b;
+    }
+
+    /**
+     * Film base: the rebate base analyzeFrame found, else the brightest unclipped pixels (median of the top 2% by
+     * luminance, every pixel with a channel >= CLIP left out). Same as auto_base() in negengine.py.
+     * Returns null when every pixel is clipped (bare light: lower the exposure).
+     */
+    public static double[] autoBase(int[] px, Frame f) {
+        if (f != null && f.base != null) return f.base;
+        int n = px.length, step = Math.max(1, n / 400000);
+        int m = 0;
+        for (int i = 0; i < n; i += step) if (maxLin(px[i]) < CLIP) m++;
+        if (m == 0) return null;
+        float[] l = new float[m];
+        int k = 0;
+        for (int i = 0; i < n; i += step) if (maxLin(px[i]) < CLIP) l[k++] = (float) lum(px[i]);
+        java.util.Arrays.sort(l);
+        double pos = (1.0 - 0.02) * (m - 1);                  // np.quantile, linear interpolation
+        int i0 = (int) Math.floor(pos), i1 = Math.min(m - 1, i0 + 1);
+        double thr = l[i0] + (l[i1] - l[i0]) * (pos - i0);
+        l = null;
+        long[][] h = new long[3][256];
+        long cnt = 0;
+        for (int i = 0; i < n; i += step) {
+            int c = px[i];
+            if (maxLin(c) >= CLIP || (float) lum(c) < thr) continue;
+            h[0][(c >> 16) & 255]++; h[1][(c >> 8) & 255]++; h[2][c & 255]++; cnt++;
+        }
+        double[] b = new double[3];
+        for (int ch = 0; ch < 3; ch++) b[ch] = (LIN[codeAtRank(h[ch], (cnt - 1) / 2)] + LIN[codeAtRank(h[ch], cnt / 2)]) / 2;
+        return b;
+    }
+
+    /** Code of the rank-th smallest value (0-based) in a 256-bin histogram. */
+    private static int codeAtRank(long[] hist, long rank) {
+        long acc = 0;
+        for (int i = 0; i < 256; i++) { acc += hist[i]; if (acc > rank) return i; }
+        return 255;
     }
 
     // ------------------------------------------------------------------ frame analysis
@@ -308,15 +349,12 @@ public final class NegEngine {
                         LIN[percentileCode(ch[0], m, 50.0)], LIN[percentileCode(ch[1], m, 50.0)], LIN[percentileCode(ch[2], m, 50.0)]};
             }
         }
+        // No size check needed: borderLines peels at most FRAME_MAX_BORDER of each side.
         int iy = (int) Math.round(FRAME_INSET * h), ix = (int) Math.round(FRAME_INSET * w);
         f.x0 = x0 > 0 ? x0 + ix : 0;
         f.y0 = y0 > 0 ? y0 + iy : 0;
         f.x1 = x1 < w ? x1 - ix : w;
         f.y1 = y1 < h ? y1 - iy : h;
-        if (f.x1 - f.x0 < w / 4 || f.y1 - f.y0 < h / 4) {          // implausible: use the whole frame
-            f.x0 = 0; f.y0 = 0; f.x1 = w; f.y1 = h; f.borderFound = false;
-            return f;
-        }
         if (f.borderFound) {
             boolean[] bp = new boolean[w * h];
             for (int i = 0; i < w * h; i++) bp[i] = lum(px[i]) >= brightThr || maxLin(px[i]) < FRAME_DARK;
@@ -353,10 +391,25 @@ public final class NegEngine {
             }
         }
 
-        /** Add the picture area of a frame (see {@link #analyzeFrame}), every `step`-th pixel in x and y. */
+        /**
+         * Add the picture area of a frame (see {@link #analyzeFrame}), every `step`-th pixel in x and y. Like
+         * density_levels() in negengine.py, a frame with 100 or fewer pixels away from the base adds all its pixels.
+         */
         public void addArea(int[] px, int width, Frame f, int step) {
             if (step < 1) step = 1;
-            for (int y = f.y0; y < f.y1; y += step) add(px, y * width + f.x0, f.x1 - f.x0, step);
+            long[][] all = new long[3][256], kept = new long[3][256];
+            long nAll = 0, nKept = 0;
+            for (int y = f.y0; y < f.y1; y += step)
+                for (int i = y * width + f.x0; i < y * width + f.x1; i += step) {
+                    int c = px[i];
+                    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                    all[0][r]++; all[1][g]++; all[2][b]++; nAll++;
+                    if (nearBase[0][r] && nearBase[1][g] && nearBase[2][b]) continue;
+                    kept[0][r]++; kept[1][g]++; kept[2][b]++; nKept++;
+                }
+            long[][] use = nKept > 100 ? kept : all;
+            for (int ch = 0; ch < 3; ch++) for (int i = 0; i < 256; i++) h[ch][i] += use[ch][i];
+            n += nKept > 100 ? nKept : nAll;
         }
     }
 
@@ -367,7 +420,7 @@ public final class NegEngine {
     }
 
     private static int percentileCode(long[] hist, long n, double pct) {
-        long target = (long) Math.ceil(n * pct / 100.0);
+        long target = Math.max(1, (long) Math.ceil(n * pct / 100.0));
         long acc = 0;
         for (int i = 0; i < 256; i++) {
             acc += hist[i];
@@ -381,16 +434,13 @@ public final class NegEngine {
      * rises, so the density's low percentile is the code value's high percentile.
      */
     public static void levelsFromHistogram(Profile p, Histogram hist) {
+        if (hist.n == 0) throw new IllegalStateException("no picture pixels to measure levels on");
         double[] lo = new double[3], hi = new double[3];
         for (int ch = 0; ch < 3; ch++) {
             int codeForDLo = percentileCode(hist.h[ch], hist.n, 100.0 - p.loPct);
             int codeForDHi = percentileCode(hist.h[ch], hist.n, 100.0 - p.hiPct);
             lo[ch] = density(codeForDLo, p.base[ch]);
             hi[ch] = Math.max(density(codeForDHi, p.base[ch]), lo[ch] + 0.05);
-        }
-        if (p.film == FILM_BW) {
-            double l = (lo[0] + lo[1] + lo[2]) / 3, h = (hi[0] + hi[1] + hi[2]) / 3;
-            lo = new double[]{l, l, l}; hi = new double[]{h, h, h};
         }
         p.dLo = lo; p.dHi = hi;
     }
@@ -417,6 +467,9 @@ public final class NegEngine {
             for (int ch = 0; ch < 3; ch++) for (int i = 0; i < 256; i++) lut[ch][i] = i;
             return lut;
         }
+        // B&W in negengine.py takes levels and the curve from the mean density of the three channels, which three
+        // per-channel tables cannot express. Not built here until the app has a B&W mode.
+        if (p.film == FILM_BW) throw new UnsupportedOperationException("B&W is not built in NegEngine yet");
         if (p.dLo == null || p.dHi == null) throw new IllegalStateException("levels not set");
         double[] shiftUnit = {p.temp, -p.tint, -p.temp};
         for (int ch = 0; ch < 3; ch++) {
@@ -432,17 +485,9 @@ public final class NegEngine {
         return lut;
     }
 
-    /** In-place inversion of packed ARGB pixels. B&W uses the mean density of the three channels. */
+    /** In-place inversion of packed ARGB pixels with the tables from buildLuts. */
     public static void apply(int[] px, int offset, int count, int[][] lut, int film) {
         int[] r = lut[0], g = lut[1], b = lut[2];
-        if (film == FILM_BW) {
-            for (int i = offset; i < offset + count; i++) {
-                int c = px[i];
-                int v = (r[(c >> 16) & 255] + g[(c >> 8) & 255] + b[c & 255]) / 3;
-                px[i] = 0xFF000000 | (v << 16) | (v << 8) | v;
-            }
-            return;
-        }
         for (int i = offset; i < offset + count; i++) {
             int c = px[i];
             px[i] = 0xFF000000 | (r[(c >> 16) & 255] << 16) | (g[(c >> 8) & 255] << 8) | b[c & 255];

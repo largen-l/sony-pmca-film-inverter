@@ -2226,8 +2226,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     /**
      * JPEGs that are not plain negatives: every capture of the app (positives, and NEG captures, which carry the
-     * levels and gamma curve) and measurement shots. Develop skips them. Stored as the path on the card, so a plain
-     * negative with the same 8.3 name in another folder is not skipped (older lists hold bare names).
+     * levels and gamma curve) and measurement shots. Develop and the desktop develop skip them. Stored as the path on
+     * the card, so a plain negative with the same 8.3 name in another folder is not skipped (older lists hold bare
+     * names).
      */
     private void rememberSkip(File f) { appendLine("FILMINV/CAPTURED.TXT", relPath(f).toUpperCase()); }
 
@@ -2314,7 +2315,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     /**
      * Capture with the plain (identity) curve, small JPEG only, decoded at ~750 px wide. Runs on a worker thread; the
-     * JPEG is listed in CAPTURED.TXT (the engine skips it) and MEASURE.TXT (safe to delete later on a computer).
+     * JPEG is listed in CAPTURED.TXT (Develop and the desktop develop skip it) and MEASURE.TXT (safe to delete later
+     * on a computer).
      */
     private Shot measureShot() throws Exception {
         if (cameraEx == null) throw new IllegalStateException("live view not running");
@@ -2380,16 +2382,12 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         return m;
     }
 
-    private static double lin(int code) {
-        double x = code / 255.0;
-        return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
-    }
-
     /** ln(R/G), ln(B/G) of the film base in the center of a measurement shot. */
     private double[] baseRatios(Shot s, int[] codesOut) {
         int[] m = centerMedian(s, 0.4);
         System.arraycopy(m, 0, codesOut, 0, 3);
-        double r = lin(Math.max(1, m[0])), g = lin(Math.max(1, m[1])), b = lin(Math.max(1, m[2]));
+        double r = NegEngine.linear(Math.max(1, m[0])), g = NegEngine.linear(Math.max(1, m[1]));
+        double b = NegEngine.linear(Math.max(1, m[2]));
         return new double[]{Math.log(r / g), Math.log(b / g)};
     }
 
@@ -2735,7 +2733,11 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             bm.recycle();
             NegEngine.Frame fr = NegEngine.analyzeFrame(px, w, h);
             NegEngine.Profile p = new NegEngine.Profile();
-            p.base = fr.base != null ? fr.base : fallbackBase(px);
+            p.base = NegEngine.autoBase(px, fr);                     // the rebate, else the brightest unclipped pixels
+            if (p.base == null) {
+                showToast("Not developed: " + best.getName() + " is all bare light (clipped). Lower the exposure");
+                return;
+            }
             NegEngine.Histogram hist = new NegEngine.Histogram(p);
             hist.addArea(px, w, fr, 2);
             NegEngine.levelsFromHistogram(p, hist);
@@ -2757,25 +2759,6 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             err("develop", t);
             showToast("Develop failed: " + t.getMessage());
         }
-    }
-
-    private static double[] fallbackBase(int[] px) {
-        long[][] h = new long[3][256];
-        long n = 0;
-        for (int i = 0; i < px.length; i += 2) {
-            int c = px[i];
-            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            if (r >= 251 || g >= 251 || b >= 251) continue;
-            h[0][r]++; h[1][g]++; h[2][b]++; n++;
-        }
-        double[] base = new double[3];
-        for (int ch = 0; ch < 3; ch++) {
-            long target = (long) (n * 0.995), acc = 0;
-            int code = 255;
-            for (int i = 0; i < 256; i++) { acc += h[ch][i]; if (acc >= target) { code = i; break; } }
-            base[ch] = lin(code);
-        }
-        return base;
     }
 
     // ================================================================== logging

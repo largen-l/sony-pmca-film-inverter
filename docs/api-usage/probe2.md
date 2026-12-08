@@ -49,7 +49,7 @@ No touch events in the log (the owner used the buttons). Still open.
 
 ## Desktop engine on the real frame
 
-- JPEG path + base sampled from the rebate between the sprocket holes (`--base-rect 0.08 0.914 0.15 0.926`)
+- JPEG path + base sampled from the rebate between the sprocket holes (`--base-frame <frame> --base-rect 0.08 0.914 0.15 0.926`)
   → a correct, slightly cool positive.
 - Auto base is fooled by the **sprocket holes** (bare light, brighter than the base) → blue cast.
 - RAW path gives a strong blue cast even with the manual base (base read as R < G in raw space): the RAW

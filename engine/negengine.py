@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import warnings
 from pathlib import Path
 from typing import Iterable, Optional, Sequence, Tuple
 
@@ -76,10 +77,54 @@ def load_linear(path: str | Path, raw_half_size: bool = True) -> np.ndarray:
     if im.mode in ("I;16", "I;16B", "I"):
         arr = np.asarray(im, dtype=np.float32) / 65535.0
         arr = np.stack([arr] * 3, -1)
+    elif _rawmode(im).startswith(("RGB;16", "RGBA;16")):
+        # 48/64-bit RGB(A): Pillow opens these as 8-bit "RGB" and keeps only the high byte
+        arr = _load_rgb16(path, im)
+        if arr is None:
+            warnings.warn(f"{path.name}: 16-bit RGB read as 8 bits (install tifffile, or save uncompressed TIFF)")
+            arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
     else:
         im = im.convert("RGB")
         arr = np.asarray(im, dtype=np.float32) / 255.0
     return srgb_to_linear(arr)
+
+
+def _rawmode(im) -> str:
+    try:
+        args = im.tile[0][3]
+        return str(args[0] if isinstance(args, tuple) else args)
+    except (IndexError, TypeError):
+        return ""
+
+
+def _load_rgb16(path: Path, im) -> Optional[np.ndarray]:
+    """16-bit RGB(A) as HxWx3 float32 in [0,1]: tifffile when installed, else uncompressed TIFF data read here."""
+    if path.suffix.lower() in (".tif", ".tiff"):
+        try:
+            import tifffile  # type: ignore
+        except ImportError:
+            pass
+        else:
+            a = np.asarray(tifffile.imread(str(path)))
+            if a.ndim == 3 and a.shape[2] >= 3 and a.dtype == np.uint16:
+                return a[..., :3].astype(np.float32) / 65535.0
+    w, h = im.size
+    out = np.zeros((h, w, 3), np.float32)
+    data = path.read_bytes()
+    for t in im.tile:
+        codec, (x0, y0, x1, y1), offset, args = t[0], t[1], t[2], t[3]
+        rawmode = args[0] if isinstance(args, tuple) else args
+        stride = args[1] if isinstance(args, tuple) and len(args) > 1 else 0
+        orient = args[2] if isinstance(args, tuple) and len(args) > 2 else 1
+        nch = 4 if rawmode.startswith("RGBA") else 3
+        if codec != "raw" or rawmode[-1] not in "LB" or orient != 1 or stride not in (0, (x1 - x0) * nch * 2):
+            return None
+        n = (x1 - x0) * (y1 - y0) * nch
+        if offset + 2 * n > len(data):
+            return None
+        px = np.frombuffer(data, ("<" if rawmode.endswith("L") else ">") + "u2", n, offset)
+        out[y0:y1, x0:x1] = px.reshape(y1 - y0, x1 - x0, nch)[..., :3] / 65535.0
+    return out
 
 
 def save_srgb(img_srgb: np.ndarray, path: str | Path, quality: int = 95) -> None:
@@ -179,7 +224,7 @@ def analyze_frame(lin: np.ndarray) -> FrameInfo:
     points to density ~2.5 and turns everything blue (probe 2 cat frame).
 
     Works on every s-th pixel (s chosen so the long side is <= FRAME_MAX_SIDE) and scales the result back;
-    NegEngine.analyzeFrame subsamples the same way, so both engines give identical answers.
+    NegEngine.analyzeFrame subsamples the same way and uses the same rounding, so both engines find the same rect.
     """
     full_h, full_w, _ = lin.shape
     s = max(1, math.ceil(max(full_h, full_w) / FRAME_MAX_SIDE))
@@ -311,11 +356,12 @@ def _analyze_small(lin: np.ndarray) -> FrameInfo:
                 px = px[bl < math.sqrt(p5 * p95)]
             base = np.median(px, axis=0).astype(np.float32)
 
-    iy, ix = int(round(FRAME_INSET * h)), int(round(FRAME_INSET * w))
+    # round half up, like Java's Math.round (Python's round() rounds 4.5 to 4)
+    iy, ix = int(math.floor(FRAME_INSET * h + 0.5)), int(math.floor(FRAME_INSET * w + 0.5))
+    # No size check needed: _border_lines peels at most FRAME_MAX_BORDER of each side, so the rect is always
+    # about half the frame or more.
     rect = (x0 + ix if x0 > 0 else 0, y0 + iy if y0 > 0 else 0,
             x1 - ix if x1 < w else w, y1 - iy if y1 < h else h)
-    if rect[2] - rect[0] < w // 4 or rect[3] - rect[1] < h // 4:      # implausible: use the whole frame
-        return FrameInfo(rect=(0, 0, w, h), border_found=False, base=base)
     tilt = _edge_tilt(bright | dark, y0, y1, x0, x1) if found else None
     return FrameInfo(rect=rect, border_found=found, base=base, tilt_deg=tilt)
 
@@ -330,13 +376,16 @@ def picture_area(img: np.ndarray, info: FrameInfo) -> np.ndarray:
     return img[y0:y1, x0:x1]
 
 
-def auto_base(lin: np.ndarray, top_fraction: float = 0.02, clip: float = CLIP) -> np.ndarray:
+def auto_base(lin: np.ndarray, top_fraction: float = 0.02, clip: float = CLIP,
+              info: Optional[FrameInfo] = None) -> np.ndarray:
     """
     Film base color. First choice: the rebate found by analyze_frame (sprocket holes excluded).
     Fallback when no film border is visible: the *brightest* film area, excluding pixels with any
     channel >= `clip` (bare light). Prefer an explicit rect (sample_rect) whenever possible.
+    NegEngine.autoBase is the same. `info`: analyze_frame(lin), if already known.
     """
-    info = analyze_frame(lin)
+    if info is None:
+        info = analyze_frame(lin)
     if info.base is not None:
         return info.base
     px = lin.reshape(-1, 3)
@@ -397,7 +446,7 @@ def to_density(lin: np.ndarray, base: Sequence[float]) -> np.ndarray:
 
 
 def density_levels(densities: Iterable[np.ndarray], lo_pct: float, hi_pct: float,
-                   max_samples_per_frame: int = 200_000,
+                   max_samples_per_frame: int = 200_000,   # = LEVEL_SAMPLES
                    base_exclude: float = 0.04) -> Tuple[np.ndarray, np.ndarray]:
     """
     Per-channel percentiles over one or many frames (roll-level levels).
@@ -436,24 +485,35 @@ def print_curve(p: np.ndarray, contrast: float, gamma: float) -> np.ndarray:
     return p.astype(np.float32)
 
 
+def film_density(lin: np.ndarray, prof: RollProfile) -> np.ndarray:
+    """Density for this film type: per channel, or for B&W the channel mean in all three channels."""
+    d = to_density(lin, prof.base)
+    if prof.film_type == "bw":
+        d = np.repeat(d.mean(axis=2, keepdims=True), 3, axis=2)
+    return d
+
+
 def invert(lin: np.ndarray, prof: RollProfile) -> np.ndarray:
     """Linear negative scan -> display-referred positive (sRGB-encoded floats 0..1)."""
     if prof.film_type == "slide":
         return linear_to_srgb(lin)
 
-    d = to_density(lin, prof.base)
-    if prof.film_type == "bw":
-        d = np.repeat(d.mean(axis=2, keepdims=True), 3, axis=2)
+    d = film_density(lin, prof)
 
     if prof.d_lo is None or prof.d_hi is None:
         lo, hi = density_levels([picture_area(d, analyze_frame(lin))], prof.lo_pct, prof.hi_pct)
     else:
         lo, hi = np.asarray(prof.d_lo, np.float32), np.asarray(prof.d_hi, np.float32)
 
-    # white-balance nudges are applied as density offsets (like a color-head filtration)
+    bw = prof.film_type == "bw"
+    if bw:   # one curve for all three channels (a loaded profile may hold per-channel levels)
+        lo, hi = np.repeat(lo.mean(), 3).astype(np.float32), np.repeat(hi.mean(), 3).astype(np.float32)
+
+    # white-balance nudges are applied as density offsets (like a color-head filtration); none for B&W
     span = (hi - lo)
     # temp: +R -B (warmer); tint: -G (more magenta). 1.0 ~= 5% of the channel's range.
-    shift = np.array([prof.temp, -prof.tint, -prof.temp], np.float32) * 0.05 * span
+    wb = (0.0, 0.0, 0.0) if bw else (prof.temp, -prof.tint, -prof.temp)
+    shift = np.array(wb, np.float32) * 0.05 * span
 
     p = (d - lo.reshape(1, 1, 3) + shift.reshape(1, 1, 3)) / span.reshape(1, 1, 3)
     # p is proportional to log-exposure; the print curve below treats it as
@@ -461,8 +521,26 @@ def invert(lin: np.ndarray, prof: RollProfile) -> np.ndarray:
     return print_curve(p, prof.contrast, prof.gamma)
 
 
+LEVEL_SAMPLES = 200_000   # density_levels' max_samples_per_frame
+
+
+def level_samples(lin: np.ndarray, info: Optional[FrameInfo] = None) -> np.ndarray:
+    """
+    The picture-area pixels (linear, shape Nx1x3) that density_levels samples from this frame, so a roll's levels
+    can be computed without keeping every frame in memory. calibrate_roll_samples on these gives exactly the
+    levels calibrate_roll gives on the frames.
+    """
+    pic = picture_area(lin, info if info is not None else analyze_frame(lin)).reshape(-1, 3)
+    return pic[::max(1, pic.shape[0] // LEVEL_SAMPLES)].reshape(-1, 1, 3).copy()
+
+
+def calibrate_roll_samples(samples: Iterable[np.ndarray], prof: RollProfile) -> RollProfile:
+    """Fill in d_lo/d_hi from level_samples of all frames of a roll."""
+    lo, hi = density_levels((film_density(x, prof) for x in samples), prof.lo_pct, prof.hi_pct,
+                            max_samples_per_frame=LEVEL_SAMPLES)
+    return dataclasses.replace(prof, d_lo=lo.tolist(), d_hi=hi.tolist())
+
+
 def calibrate_roll(frames_lin: Sequence[np.ndarray], prof: RollProfile) -> RollProfile:
     """Fill in d_lo/d_hi from all frames of a roll (keeps color consistent across the roll)."""
-    lo, hi = density_levels((picture_area(to_density(f, prof.base), analyze_frame(f)) for f in frames_lin),
-                            prof.lo_pct, prof.hi_pct)
-    return dataclasses.replace(prof, d_lo=lo.tolist(), d_hi=hi.tolist())
+    return calibrate_roll_samples((level_samples(f) for f in frames_lin), prof)

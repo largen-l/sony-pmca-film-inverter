@@ -13,7 +13,8 @@ import java.util.List;
  *   java -cp build NegEngineDesktopTest <roll folder> auto [python positives folder]
  *   java -cp build NegEngineDesktopTest <roll folder> <base x0> <base y0> <base x1> <base y1> [python positives folder]
  *
- * "auto" = base and picture area from NegEngine.analyzeFrame (as invert_roll.py does by default);
+ * "auto" = base from NegEngine.autoBase (rebate, else brightest unclipped pixels) and picture area from
+ * NegEngine.analyzeFrame, as invert_roll.py does by default (run it without --crop and with --prefer jpeg);
  * otherwise the base is sampled from the given pixel rectangle on the first frame.
  * Levels always come from each frame's picture area, as in negengine.calibrate_roll.
  * Input: *.JPG or *.PNG. Writes <roll>/positives_java/*_POS.png and, if a Python output folder is given,
@@ -37,18 +38,23 @@ public class NegEngineDesktopTest {
         NegEngine.Profile p = new NegEngine.Profile();
         List<NegEngine.Frame> info = new ArrayList<NegEngine.Frame>();
         List<double[]> bases = new ArrayList<double[]>();
+        List<File> clipped = new ArrayList<File>();
         for (File f : frames) {
             BufferedImage im = ImageIO.read(f);
             int[] px = im.getRGB(0, 0, im.getWidth(), im.getHeight(), null, 0, im.getWidth());
             NegEngine.Frame fi = NegEngine.analyzeFrame(px, im.getWidth(), im.getHeight());
             System.out.println(f.getName() + " frame " + fi);
             info.add(fi);
-            if (fi.base != null) bases.add(fi.base);
+            if (auto) {
+                double[] b = NegEngine.autoBase(px, fi);
+                if (b != null) { bases.add(b); System.out.println(f.getName() + " autoBase " + b[0] + " " + b[1] + " " + b[2]); }
+                else { System.out.println(f.getName() + " is all clipped: skipped, like invert_roll.py"); clipped.add(f); }
+            }
         }
         if (auto) {
-            if (bases.isEmpty()) throw new IllegalStateException("no film border found: pass a base rectangle");
+            if (bases.isEmpty()) throw new IllegalStateException("every frame is clipped: pass a base rectangle");
             p.base = new double[3];
-            for (int ch = 0; ch < 3; ch++) {                       // median over frames, like invert_roll.py
+            for (int ch = 0; ch < 3; ch++) {                       // median of each frame's autoBase, like invert_roll.py
                 double[] v = new double[bases.size()];
                 for (int i = 0; i < v.length; i++) v[i] = bases.get(i)[ch];
                 java.util.Arrays.sort(v);
@@ -63,6 +69,7 @@ public class NegEngineDesktopTest {
 
         NegEngine.Histogram h = new NegEngine.Histogram(p);
         for (int i = 0; i < frames.size(); i++) {
+            if (clipped.contains(frames.get(i))) continue;
             BufferedImage im = ImageIO.read(frames.get(i));
             int[] px = im.getRGB(0, 0, im.getWidth(), im.getHeight(), null, 0, im.getWidth());
             h.addArea(px, im.getWidth(), info.get(i), 1);
@@ -75,6 +82,7 @@ public class NegEngineDesktopTest {
         out.mkdirs();
         double worst = 0;
         for (File f : frames) {
+            if (clipped.contains(f)) continue;
             BufferedImage im = ImageIO.read(f);
             int w = im.getWidth(), ht = im.getHeight();
             int[] px = im.getRGB(0, 0, w, ht, null, 0, w);

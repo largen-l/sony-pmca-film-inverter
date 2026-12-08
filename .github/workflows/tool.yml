@@ -1,5 +1,5 @@
 # Cross-platform checks and builds for the Film Inverter desktop tool and the camera app.
-#   tests:    engine tests + tool from source (CLI and a GUI open/close) on Linux, Windows, macOS
+#   tests:    engine tests (+ Java/Python engine parity on Linux) + tool from source (CLI and a GUI open/close) on Linux, Windows, macOS
 #   package:  single-file executables per OS/CPU (PyInstaller), each smoke-tested
 #   distros:  the Linux executable on Debian, Fedora and Arch containers
 #   apk:      toolchain setup + camera app build on Linux x64 and arm64 (the same code path Windows/macOS use)
@@ -28,6 +28,9 @@ jobs:
         with: { python-version: "3.11" }
       - run: pip install numpy pillow rawpy pytest
       - run: python -m pytest -q engine/tests tool/tests
+      - name: Java/Python engine parity on a synthetic roll
+        if: runner.os == 'Linux'
+        run: python tool/engine_parity.py
       - run: python tool/run.py doctor || true
       - run: python tool/smoketest.py "python tool/run.py"
       - name: GUI opens and closes (Linux under a virtual display)

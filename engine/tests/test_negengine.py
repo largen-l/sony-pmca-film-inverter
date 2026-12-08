@@ -153,12 +153,79 @@ def test_no_tilt_on_straight_strip():
 
 def test_profile_roundtrip(tmp_path=None):
     import tempfile
-    p = ne.RollProfile(base=[0.5, 0.3, 0.2], d_lo=[0.1, 0.1, 0.1], d_hi=[1, 1, 1], contrast=1.2)
+    p = ne.RollProfile(base=[0.5, 0.3, 0.2], d_lo=[0.1, 0.12, 0.14], d_hi=[1.1, 1.2, 1.3], lo_pct=0.5,
+                       hi_pct=99.5, contrast=1.2, gamma=0.85, temp=0.3, tint=-0.2, film_type="bw")
     d = Path(tmp_path or tempfile.mkdtemp())
     p.save(d / "roll.json")
-    q = ne.RollProfile.load(d / "roll.json")
-    assert q == ne.RollProfile.from_json(p.to_json())
-    assert q.contrast == 1.2
+    assert ne.RollProfile.load(d / "roll.json") == p     # every field is non-default, so a lossy to_json fails
+
+
+def test_bw_roll_levels_neutral():
+    # roll-level levels for B&W come from the mean density: one curve, so the output has no color cast
+    a, _ = film_strip(scene_chart_and_ramp())
+    b, _ = film_strip(scene_chart_and_ramp() * 0.5)
+    prof = ne.RollProfile(base=ne.auto_base(a).tolist(), film_type="bw", temp=1.0, tint=0.5)
+    prof = ne.calibrate_roll([a, b], prof)
+    pos = ne.invert(a, prof)
+    assert float(np.abs(pos - pos[..., :1]).max()) < 1e-6
+    prof.d_lo, prof.d_hi = [0.1, 0.2, 0.3], [1.0, 1.2, 1.4]           # per-channel levels from a C-41 profile
+    pos = ne.invert(a, prof)
+    assert float(np.abs(pos - pos[..., :1]).max()) < 1e-6
+
+
+def test_rgb16_tiff_keeps_16_bits(tmp_path=None):
+    import struct
+    import tempfile
+    px = np.array([[[256, 256, 256], [511, 511, 511], [300, 3000, 30000]]], "<u2")
+    data = px.tobytes()
+    h, w = px.shape[:2]
+    tags = [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 3, None), (259, 3, 1, 1), (262, 3, 1, 2),
+            (273, 4, 1, None), (277, 3, 1, 3), (278, 3, 1, h), (279, 4, 1, len(data)), (284, 3, 1, 1)]
+    bps_off = 8 + 2 + 12 * len(tags) + 4
+    data_off = bps_off + 6
+    ifd = struct.pack("<H", len(tags))
+    for tag, typ, count, val in tags:
+        val = {258: bps_off, 273: data_off}.get(tag, val)
+        if typ == 3 and count == 1:
+            ifd += struct.pack("<HHIHH", tag, typ, count, val, 0)
+        else:
+            ifd += struct.pack("<HHII", tag, typ, count, val)
+    f = Path(tmp_path or tempfile.mkdtemp()) / "rgb48.tif"
+    f.write_bytes(b"II*\x00" + struct.pack("<I", 8) + ifd + struct.pack("<I", 0) + struct.pack("<HHH", 16, 16, 16) + data)
+    lin = ne.load_linear(f)
+    assert lin[0, 0, 0] < lin[0, 1, 0]                                   # 256 and 511 were both code 1 at 8 bits
+    assert np.allclose(lin[0, 2], ne.srgb_to_linear(px[0, 2] / 65535.0), rtol=1e-4)
+
+
+def test_invert_roll_survives_bare_light_frame(tmp_path=None):
+    import tempfile
+    from PIL import Image
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import invert_roll
+    d = Path(tmp_path or tempfile.mkdtemp())
+    roll = d / "roll"
+    roll.mkdir()
+    strip, _ = film_strip(scene_chart_and_ramp())
+    Image.fromarray((ne.linear_to_srgb(strip) * 255 + 0.5).astype(np.uint8)).save(roll / "A.PNG")
+    Image.fromarray(np.full((60, 80, 3), 255, np.uint8)).save(roll / "B.PNG")        # bare light, no film
+    assert invert_roll.main([str(roll), "--out", str(d / "out")]) == 0
+    assert (d / "out" / "A_POS.JPG").exists() and not (d / "out" / "B_POS.JPG").exists()
+
+
+def test_invert_roll_skips_app_captures(tmp_path=None):
+    import tempfile
+    from PIL import Image
+    import invert_roll
+    card = Path(tmp_path or tempfile.mkdtemp())
+    roll = card / "DCIM" / "100MSDCF"
+    roll.mkdir(parents=True)
+    (card / "FILMINV").mkdir()
+    (card / "FILMINV" / "CAPTURED.TXT").write_text("DCIM/100MSDCF/DSC00002.JPG\nDSC00003.JPG\n")
+    for n in ("DSC00001", "DSC00002", "DSC00003"):
+        Image.fromarray(np.full((8, 8, 3), 128, np.uint8)).save(roll / f"{n}.JPG")
+    names = [p.name for p in invert_roll.pick_sources(roll, "raw", invert_roll.card_skip_list(roll))]
+    assert names == ["DSC00001.JPG"], names
+    assert len(invert_roll.pick_sources(roll, "raw")) == 3
 
 
 def test_srgb_roundtrip():
