@@ -13,7 +13,7 @@ import java.util.Locale;
  *
  * All three start from the same fact: the ARW's own white balance is the one Calibrate film base set, so the clear
  * film base is neutral in each editor's "as shot" rendering. What each needs is where the base sits in its own
- * pipeline (BASE_* below, measured on this camera with the editors' command-line tools) and the per-channel contrast of
+ * pipeline (the *_BASE constants below, measured on this camera with the editors' command-line tools) and the per-channel contrast of
  * C-41 film, which the camera's single tone curve can't do:
  *   Lightroom / Camera Raw  NAME.xmp      As Shot WB + per-channel inverted point curves (black = base)
  *   darktable               NAME.ARW.xmp  negadoctor (its negative module) with Dmin = base
@@ -27,7 +27,6 @@ public final class Sidecars {
         /** Film base RGB codes in the camera's plain-curve measurement JPEG (white balance applied). */
         public int[] baseCode = new int[3];
         public String film = "";
-        public int temp, tint;
         /**
          * Contrast per channel relative to green (RawTherapee's exponents, also used for Lightroom's curves).
          * RawTherapee's defaults (1.36 / 0.86) came out warm on Kodak Ektacolor Pro 160; 1.1 / 0.95 sits between them
@@ -198,7 +197,7 @@ public final class Sidecars {
             + "  <rdf:Description rdf:about=\"\"\n"
             + "    xmlns:darktable=\"http://darktable.sf.net/\"\n"
             + "   darktable:xmp_version=\"4\"\n"
-            + "   darktable:auto_presets_applied=\"" + (int) DT_AUTOPRESETS + "\"\n"
+            + "   darktable:auto_presets_applied=\"" + DT_AUTOPRESETS + "\"\n"
             + "   darktable:iop_order_version=\"4\"\n"
             + "   darktable:history_end=\"1\">\n"
             + "   <darktable:history>\n    <rdf:Seq>\n     <rdf:li\n"
@@ -211,7 +210,7 @@ public final class Sidecars {
 
     // negadoctor print settings (darktable defaults unless tuned)
     /** 1 = darktable skips its default workflow modules (white balance then stays "as shot"). */
-    public static double DT_AUTOPRESETS = 1;
+    public static int DT_AUTOPRESETS = 1;
     public static double DT_DMAX = 2.046, DT_OFFSET = -0.05, DT_BLACK = 0.0755, DT_GAMMA = 4.0, DT_SOFTCLIP = 0.75, DT_EXPOSURE = 0.9245;
 
     // ------------------------------------------------------------------ RawTherapee
@@ -224,11 +223,12 @@ public final class Sidecars {
             + "[Film Negative]\nEnabled=true\n"
             + "RedRatio=" + f(p.redRatio) + "\nGreenExponent=" + f(p.greenExp) + "\nBlueRatio=" + f(p.blueRatio) + "\n"
             + "ColorSpace=1\nRefInput=" + in + "\nRefOutput=" + o + ";" + o + ";" + o + ";\n"
-            + "\n[Exposure]\nCompensation=" + f(RT_EV) + "\nBlack=" + Math.round(RT_BLACK) + "\n";
+            + "\n[Exposure]\nCompensation=" + f(RT_EV) + "\nBlack=" + RT_BLACK + "\n";
     }
 
     /** Output value of the base in RawTherapee (its own base picker uses 65535/512). */
     public static double RT_OUT = 65535.0 / 512;
     /** Exposure lift after the inversion (the base stays near black: Black pulls it back down). */
-    public static double RT_EV = 2.5, RT_BLACK = 1500;
+    public static double RT_EV = 2.5;
+    public static int RT_BLACK = 1500;
 }

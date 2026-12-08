@@ -14,16 +14,17 @@ import java.util.Locale;
  * Exposure and lens controls for electronic lenses (Menu › Lens controls), the way the camera's own
  * screens do it: aperture and shutter speed are stepped with CameraEx.increment/decrementAperture and
  * ...ShutterSpeed (the same thing the dials do), ISO goes through ParametersModifier.setISOSensitivity,
- * exposure compensation through the standard Camera.Parameters, autofocus on a shutter half-press.
+ * exposure compensation through the standard Camera.Parameters. (Autofocus on a half-press is
+ * MainActivity.halfPressFocus, not here.)
  *
  * Off by default: with a fully manual (adapted) lens the camera has no electronic aperture, so none of
  * this applies. Like the camera's dials, f-number, shutter speed, ISO and exposure compensation stay as set
  * after the app exits (they are the camera's own exposure settings, not something the app borrows).
  *
- * NOT YET TESTED ON THE CAMERA. Unknowns, all logged so the first run answers them:
- *  - the unit of the aperture ints (assumed f-number x 100, e.g. 560 = f/5.6),
- *  - which way increment* moves (learned at run time from the change listeners),
- *  - the element type of getSupportedISOSensitivities() (parsed from toString; 0 = Auto assumed).
+ * Tested on the camera in v0.34 (docs/testing.md): the aperture ints are f-number x 100 (f/4 to f/20 stepped,
+ * both directions), the increment direction is learned at run time from the change listeners, ISO steps from
+ * getSupportedISOSensitivities() (parsed from toString, 0 = Auto) work from Auto to 51200, and the shutter steps
+ * from 1/1000 to 4/5". Still unknown, and logged: other lenses and bodies, and the exact element type of the ISO list.
  * Aperture only moves in A/M and shutter speed only in S/M (the mode dial is physical; apps can't turn it):
  * if a step does nothing the user is told which mode to use.
  */
@@ -56,9 +57,9 @@ final class Exposure {
     private int apSign = +1, ssSign = -1;                           // guesses: increment = larger f-number / faster
     private int target = -1, targetKind = -1, tries, stuck;
     private int lastBefore;
-    private boolean apLearned, ssLearned;
+    private boolean apLearned, ssLearned;                            // increment direction seen once: keep it
     private boolean lensSeen;                                        // an electronic lens answered (cleared by forgetLens)
-    private boolean evToastShown;                            // increment direction seen once: keep it
+    private boolean evToastShown;                                    // "EV has no effect" said once this session
     private static final int BULB = 65535;                           // shutter numerator the camera reports for BULB
 
     Exposure(Host host, Handler ui) { this.host = host; this.ui = ui; }
@@ -297,8 +298,12 @@ final class Exposure {
             p.setExposureCompensation(clamp(idx, evMin, evMax));
             c.setParameters(p);
             evIdx = c.getParameters().getExposureCompensation();
-            host.log("set EV index " + idx + (evIdx != idx ? " (READBACK " + evIdx + ")" : ""));
-            if (evIdx != clamp(idx, evMin, evMax) && !evToastShown && (evToastShown = true)) host.toast("EV has no effect in M with a fixed ISO: use P, A or S, or ISO Auto");
+            int want = clamp(idx, evMin, evMax);
+            host.log("set EV index " + want + (evIdx != want ? " (READBACK " + evIdx + ")" : ""));
+            if (evIdx != want && !evToastShown) {
+                evToastShown = true;
+                host.toast("EV has no effect in M with a fixed ISO: use P, A or S, or ISO Auto");
+            }
         } catch (Throwable t) { host.log("set EV " + idx + ": " + t); }
         host.changed();
     }

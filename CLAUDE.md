@@ -67,13 +67,14 @@ Done:
 - **0.13 (2026-11-20)**: app label/icon from resources (camera menu showed the package name); placeholder icon from
   the UI preview. **Lens controls** (`Exposure.java`, Menu toggle, off by default since the owner uses a manual
   lens): f/ and shutter via CameraEx increment/decrement + change listeners (direction learned at run time,
-  aperture int assumed f×100), ISO via ParametersModifier, EV via Camera.Parameters, AF on half-press. Lens info
-  is always logged at start. Untested on the camera (owner has no electronic lens on it yet).
+  aperture int = f×100), ISO via ParametersModifier, EV via Camera.Parameters, AF on half-press. Lens info
+  is always logged at start. Tested on the camera in v0.34 (f/, shutter and ISO steps; see `docs/testing.md`).
 - Ideas from other tools (NLP roll analysis, darktable negadoctor Dmin from border, NegPy auto-crop, FilmLab
   delayed shutter, Nikon D850 negative mode) are reflected above; still open: roll-level analysis across frames,
   B&W mode, XMP crop sidecars for Lightroom.
 - **0.14–0.16 (2026-11-20, on the camera)**: capture/measurement fixes (see `docs/api-usage/probe5-8.md`: release the
-  shutter only after Sony's ShutterListener; no picture-size changes in live view), scrolling menu, and **full theme
+  shutter only after Sony's ShutterListener; picture-size changes only for measurement shots, saved and restored,
+  see `setMeasureFormat`), scrolling menu, and **full theme
   layouts** (`Theme.layout`, one builder per concept in MainActivity; the live view surface is sized to each layout's
   window and an opaque `OverlayViews.Mask` covers the rest; whether the camera scales its live view to the surface is
   logged, not yet known). 0.15 and 0.16 untested on the camera.

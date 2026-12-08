@@ -2,7 +2,6 @@ package com.filminverter;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.view.KeyEvent;
 
 import com.github.ma1co.openmemories.framework.DisplayManager;
 import com.sony.scalar.sysutil.ScalarInput;
@@ -12,7 +11,8 @@ import com.sony.scalar.sysutil.ScalarInput;
  *
  * Adapted from ma1co/PMCADemo BaseActivity (MIT License, Copyright (c) 2015 ma1co):
  *  - on resume, broadcast DAConnectionManagerService.AppInfoReceive so the camera knows which app is in front
- *  - switch the display to high color depth while we are shown
+ *  - switch the display to high color depth while we are shown (PMCADemo drops to LOW while live view is shown;
+ *    this app keeps HIGH while resumed)
  *  - camera buttons arrive as Sony scan codes (ScalarInput.ISV_KEY_*), not reliably as Android key codes
  */
 public abstract class SonyActivity extends Activity {
@@ -51,16 +51,6 @@ public abstract class SonyActivity extends Activity {
         }
     }
 
-    /** PMCADemo uses LOW color depth while camera live view is on screen, HIGH otherwise. */
-    protected void setDisplayColorDepth(boolean high) {
-        if (displayManager == null) return;
-        try {
-            displayManager.setColorDepth(high ? DisplayManager.ColorDepth.HIGH : DisplayManager.ColorDepth.LOW);
-        } catch (Throwable t) {
-            logWarning("setColorDepth", t);
-        }
-    }
-
     protected void notifyAppInfo() {
         Intent intent = new Intent("com.android.server.DAConnectionManagerService.AppInfoReceive");
         intent.putExtra("package_name", getComponentName().getPackageName());
@@ -68,32 +58,7 @@ public abstract class SonyActivity extends Activity {
         sendBroadcast(intent);
     }
 
-    /** Camera button press, by Sony scan code. Return true if handled. */
-    protected boolean onCameraKey(int scanCode) { return false; }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (onCameraKey(event.getScanCode())) return true;
-        return super.onKeyDown(keyCode, event);
-    }
-
     protected static boolean isEnter(int scanCode) { return scanCode == ScalarInput.ISV_KEY_ENTER; }
-
-    /** Right key or either dial turned clockwise. */
-    protected static boolean isNext(int scanCode) {
-        return scanCode == ScalarInput.ISV_KEY_RIGHT || scanCode == ScalarInput.ISV_DIAL_1_CLOCKWISE
-            || scanCode == ScalarInput.ISV_DIAL_2_CLOCKWISE;
-    }
-
-    /** Left key or either dial turned counter-clockwise. */
-    protected static boolean isPrev(int scanCode) {
-        return scanCode == ScalarInput.ISV_KEY_LEFT || scanCode == ScalarInput.ISV_DIAL_1_COUNTERCW
-            || scanCode == ScalarInput.ISV_DIAL_2_COUNTERCW;
-    }
-
-    protected static boolean isUp(int scanCode) { return scanCode == ScalarInput.ISV_KEY_UP; }
-
-    protected static boolean isDown(int scanCode) { return scanCode == ScalarInput.ISV_KEY_DOWN; }
 
     /** Shutter fully pressed. */
     protected static boolean isShutter(int scanCode) { return scanCode == ScalarInput.ISV_KEY_S2; }

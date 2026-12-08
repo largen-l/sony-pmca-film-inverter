@@ -36,13 +36,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Film Inverter, first app build (0.12) on the "refined minimal" UI (concept #1).
+ * Film Inverter: inverts color negatives in the camera. Eight UI layouts (Theme.LAYOUTS), "refined minimal" by default.
  *
  * Opens straight into inverted live view (hardware tone curve, see docs/api-usage/probe3.md).
  *   Chips / UP-DOWN: choose Black, White, Gamma, Temp, A–B, G–M.  Slider / LEFT-RIGHT / dials: change it.
  *   Double-tap the slider: reset.  CENTER: positive <-> negative.  SHUTTER / round button: capture.
- *   MENU / ☰: menu (calibrate base, film (saved bases), alignment check, review captures, guides, delay, silent shutter,
- *   theme, flip, develop newest frame, lens controls, log, reset roll, exit). In the menu UP/DOWN move, CENTER
+ *   MENU / ☰: menu (calibrate film base, check alignment, review captures, film (saved bases), save, sidecars, guides,
+ *   capture delay, silent shutter, lens controls, controls (hide when idle), circle shape, flip display, develop newest
+ *   frame, show log, reset roll, exit; Theme only in --themes builds, BuildOptions.THEMES). In the menu UP/DOWN move, CENTER
  *   selects, MENU closes. PLAYBACK (if the camera passes it on) or Menu › Review captures: browse the positives.
  *
  * Measurements (calibration, alignment) take small JPEG-only captures with a plain curve (smallest
@@ -158,7 +159,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } else if (BuildOptions.THEMES) themeKey = themeKey(themes.get(themeIdx));   // migrate the old list index once
         buildUi();
         applyWindowFlip();
-        out("=== Film Inverter 0.36, " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
+        String ver;                                                   // from the manifest: one place to bump
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable t) { ver = "?"; }
+        out("=== Film Inverter " + ver + ", " + now() + " === theme " + themes.get(themeIdx).name + ", " + themes.size() + " themes");
         try {                                                         // for compatibility reports (no serial number)
             com.github.ma1co.openmemories.framework.DeviceInfo di = com.github.ma1co.openmemories.framework.DeviceInfo.getInstance();
             out("camera: " + di.getModel() + ", firmware " + di.getFirmwareVersion() + ", Android " + di.getAndroidVersion()
@@ -206,14 +209,15 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     // circle-shape setting leaves any) may be decorated. Panels over the picture hide after a few idle seconds
     // (Menu > Controls), so the whole picture can be seen; any key or touch brings them back.
     // Menu > Circle shape (PA, 75-100%) narrows round things and text in case the screen's pixels are not square:
-    // 0.18 assumed a 16:9 panel (75%) and the owner found it looked worse than 100%.
+    // 0.18 used 75% (assuming a 16:9 panel), which looked worse than 100%; the owner then picked 80%, the default
+    // since 0.20.
     private int sp(float v) { return Math.round(v * themes.get(themeIdx).textScale); }
 
     private FrameLayout root;
     private String layout = "minimal";
     private float sx = 1f, sy = 1f;
     static float PA = 1f;                                          // pixel aspect correction (see above), Menu > Circle shape
-    private int aspectPct = 80;
+    private int aspectPct = 80;                                    // Menu > Circle shape (default 80%, see above)
     private int calTemp, calGm;                                    // last good base calibration (start point of the next)
     private final int[] baseCodes = new int[3];                    // film base RGB codes after calibration (0 = not calibrated)
     /**
@@ -440,24 +444,23 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         int w = Math.max(d.getWidth(), d.getHeight()), h = Math.min(d.getWidth(), d.getHeight());
         sx = w / 640f;
         sy = h / 480f;
-        PA = aspectPct / 100f;                                       // Menu > Circle shape (owner: 0.75 looked worse than 1)
-        float picW = Math.min(640f, 480f * 1.5f * PA);              // 3:2 picture, full height (or full width)
-        picL = (640f - picW) / 2f;
-        picR = 640f - picL;
+        computePicture();
         out("screen " + w + "x" + h + ", pixel aspect " + PA + ", picture x " + Math.round(picL) + ".." + Math.round(picR));
         buildOverlay();
     }
 
-    private void applyAspect() {
+    /** Pixel aspect and the picture's x range from Menu > Circle shape (default 80%, see the UI notes above). */
+    private void computePicture() {
         PA = aspectPct / 100f;
-        float picW = Math.min(640f, 480f * 1.5f * PA);
+        float picW = Math.min(640f, 480f * 1.5f * PA);              // 3:2 picture, full height (or full width)
         picL = (640f - picW) / 2f;
         picR = 640f - picL;
-        buildOverlay();
     }
 
-    /** Theme changed (or first start): rebuild every view but the live view surface in the theme's layout. */
-    private void applyTheme() { buildOverlay(); }
+    private void applyAspect() {
+        computePicture();
+        buildOverlay();
+    }
 
     private void buildOverlay() {
         Theme t = themes.get(themeIdx);
@@ -1370,7 +1373,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             aspectPct = aspectPct <= 75 ? 100 : aspectPct - 5; savePrefs(); applyAspect();
             showToast("Circle shape " + aspectPct + "%: pick what looks round"); } });
         if (BuildOptions.THEMES) addMenu("Theme: " + themes.get(themeIdx).name, new Action() { public void run() {
-            themeIdx = (themeIdx + 1) % themes.size(); themeKey = themeKey(themes.get(themeIdx)); savePrefs(); applyTheme();
+            themeIdx = (themeIdx + 1) % themes.size(); themeKey = themeKey(themes.get(themeIdx)); savePrefs(); buildOverlay();
             showToast("Theme " + themes.get(themeIdx).name + " (" + themes.get(themeIdx).source + ")"); } });
         addMenu("Flip display: " + (flipMode == 1 ? "on" : "off"), new Action() { public void run() {
             flipMode = 1 - flipMode; savePrefs(); applyWindowFlip(); } });
@@ -1483,7 +1486,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             if (menuOpen) { menuSel = (menuSel + 1) % menuItems.size(); styleMenu(); } else selectRow(row + 1);
             return true;
         }
-        // Dials only here: isNext/isPrev also match the left/right keys, which skipped the Flip swap above, so with
+        // Dials only here: 0.35's isNext/isPrev also matched the left/right keys, which skipped the Flip swap above, so with
         // Flip on the right key stepped up like the left one (0.35: "aperture only goes up with the d-pad").
         if (right || dialNext(scan)) { if (!menuOpen) stepRow(+1); return true; }
         if (left || dialPrev(scan)) { if (!menuOpen) stepRow(-1); return true; }
@@ -1970,7 +1973,6 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         final Sidecars.Params side0 = new Sidecars.Params();
         for (int c = 0; c < 3; c++) side0.baseCode[c] = baseCodes[c];
         side0.film = stock;
-        side0.temp = temp; side0.tint = shiftGM;
         out("CAPTURE " + (pos ? "POSITIVE" : "NEGATIVE") + " in " + inLo + ".." + inHi + " g" + gammaX100
                 + (wbActive ? " " + temp + "K " + shiftLabel() : " camWB") + (stock.length() > 0 ? ", " + stock : ""));
         new Thread(new Runnable() { public void run() {
@@ -1996,9 +1998,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } }).start();
     }
 
-    /** Every JPEG under DCIM (all folders: the camera starts a new folder each day, mid-session too). */
-    private java.util.Set<String> dcimJpegs() { return dcimFiles(".JPG"); }
-
+    /** Absolute paths of every file with this extension under DCIM (all folders: the camera starts a new folder each
+     *  day, mid-session too). */
     private java.util.Set<String> dcimFiles(String ext) {
         java.util.Set<String> s = new java.util.HashSet<String>();
         File[] sub = new File(card, "DCIM").listFiles();
@@ -2022,7 +2023,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             File[] dirs = new File(card, "DCIM").listFiles();
             if (dirs == null || dirs.length == 0) return "no DCIM";
             java.util.Arrays.sort(dirs);
-            File d = null;                                  // camera folders are 8 digits (NNNMMDD); FITEST etc. are not
+            File d = null;                                  // camera folders are 8 digits (NNNYMMDD); FITEST etc. are not
             for (File x : dirs) if (x.getName().matches("\\d{8}") && (d == null || x.getName().compareTo(d.getName()) > 0)) d = x;
             if (d == null) d = dirs[dirs.length - 1];
             String[] n = d.list();
@@ -2241,8 +2242,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             File f = new File(card, rel);
             f.getParentFile().mkdirs();
             FileWriter fw = new FileWriter(f, true);
-            fw.write(line + "\n");
-            fw.close();
+            try { fw.write(line + "\n"); } finally { fw.close(); }
         } catch (Throwable t) { err("append " + rel, t); }
     }
 
@@ -2250,21 +2250,18 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         List<String> out = new ArrayList<String>();
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(new File(card, rel)));
-            String line;
-            while ((line = r.readLine()) != null) if (line.trim().length() > 0) out.add(line.trim());
-            r.close();
+            try {
+                String line;
+                while ((line = r.readLine()) != null) if (line.trim().length() > 0) out.add(line.trim());
+            } finally { r.close(); }
         } catch (Throwable ignored) {}
         return out;
     }
 
+    /** CAPTURED.TXT, uppercased (paths on the card; older lists hold bare 8.3 names). */
     private java.util.Set<String> skipList() {
         java.util.Set<String> s = new java.util.HashSet<String>();
-        try {
-            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(new File(card, "FILMINV/CAPTURED.TXT")));
-            String line;
-            while ((line = r.readLine()) != null) if (line.trim().length() > 0) s.add(line.trim().toUpperCase());
-            r.close();
-        } catch (Throwable ignored) {}
+        for (String line : readLines("FILMINV/CAPTURED.TXT")) s.add(line.toUpperCase());
         return s;
     }
 
@@ -2708,17 +2705,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void developNewest() {
         File best = null;
         java.util.Set<String> skip = skipList();
-        File[] sub = new File(card, "DCIM").listFiles();
-        if (sub != null) for (File d : sub) {
-            File[] fs = d.listFiles();
-            if (fs == null) continue;
-            for (File f : fs) {
-                String n = f.getName();
-                if (!n.toUpperCase().endsWith(".JPG") || skip.contains(n.toUpperCase())
-                        || skip.contains(relPath(f).toUpperCase())) continue;
-                File arw = new File(d, n.substring(0, n.length() - 4) + ".ARW");
-                if (arw.exists() && (best == null || f.lastModified() > best.lastModified())) best = f;
-            }
+        for (String path : dcimFiles(".JPG")) {
+            File f = new File(path);
+            if (skip.contains(f.getName().toUpperCase()) || skip.contains(relPath(f).toUpperCase())) continue;
+            if (rawFor(f) != null && (best == null || f.lastModified() > best.lastModified())) best = f;
         }
         if (best == null) {
             showToast("No negative to develop: the app's own captures (POS and NEG) are skipped. Shoot the negative "
@@ -2738,7 +2728,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             d.inSampleSize = 4;
             d.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap bm = BitmapFactory.decodeFile(best.getAbsolutePath(), d);
-            if (bm == null) { showToast("Could not read " + best.getName()); return; }
+            if (bm == null) throw new IllegalStateException("could not decode " + best.getName());
             int w = bm.getWidth(), h = bm.getHeight();
             int[] px = new int[w * h];
             bm.getPixels(px, 0, w, 0, 0, w, h);
@@ -2754,10 +2744,13 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             px = null;
             Bitmap out = Bitmap.createBitmap(full, fr.x0, fr.y0, fr.x1 - fr.x0, fr.y1 - fr.y0);   // auto-crop
             dir.mkdirs();
-            FileOutputStream fo = new FileOutputStream(dst);
-            try { out.compress(Bitmap.CompressFormat.JPEG, 92, fo); } finally { fo.close(); }
+            File tmp = new File(dir, "DEVELOP.TMP");                // renamed when complete: Review never lists a torn file
+            boolean ok;
+            FileOutputStream fo = new FileOutputStream(tmp);
+            try { ok = out.compress(Bitmap.CompressFormat.JPEG, 92, fo); } finally { fo.close(); }
             if (out != full) out.recycle();
             full.recycle();
+            if (!ok || !tmp.renameTo(dst)) { tmp.delete(); throw new java.io.IOException("could not save FILMINV/" + dst.getName()); }
             out("developed " + best.getName() + " frame " + fr + " in " + (System.currentTimeMillis() - t0) + " ms");
             showToast("Saved FILMINV/" + dst.getName() + (Double.isNaN(fr.tiltDeg) ? "" : String.format(" (edge %.2f°)", fr.tiltDeg)));
         } catch (Throwable t) {
@@ -2789,8 +2782,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private final long logT0 = System.currentTimeMillis();
 
     /**
-     * Log lines are kept in memory and appended to FIPROBE.TXT about once a second, each time opened, written and
-     * closed, never while a shot is being taken. 0.12-0.18 kept the file open for the whole session: the camera
+     * Log lines are kept in memory and appended to FIPROBE.TXT at most once a second (the first new line schedules a
+     * flush a second later; lines in between join it), on one log thread so chunks keep their order. The file is
+     * opened, written and closed each time, never while a shot is being taken (forced flushes from onPause, onDestroy
+     * and the crash handler excepted). 0.12-0.18 kept the file open for the whole session: the camera
      * then saved the first shot of a session and nothing after it, Android never saw that file, and a battery pull
      * lost everything Android had written (Recipe Lab saw the same "no more shots until the app restarts" when it
      * touched the card with the camera open, and opens/closes its log per line).
@@ -2798,8 +2793,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private void out(final String s) {
         long ms = System.currentTimeMillis() - logT0;               // seconds since start: the app clock itself is wrong
         synchronized (logBuf) { logBuf.append(String.format(java.util.Locale.US, "[%6.1f] ", ms / 1000.0)).append(s).append('\n'); }
-        ui.removeCallbacks(logFlusher);
-        ui.postDelayed(logFlusher, 1000);
+        scheduleLogFlush();
         ui.post(new Runnable() { public void run() {
             if (logText == null) return;
             logText.append(s + "\n");
@@ -2818,19 +2812,34 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } });
     }
 
+    /** Set while a flush is scheduled: lines logged before it runs go with it (a throttle, not a debounce). */
+    private final java.util.concurrent.atomic.AtomicBoolean logFlushPending = new java.util.concurrent.atomic.AtomicBoolean();
+    /** The one thread that writes the log in the background, so chunks reach the card in order. */
+    private final java.util.concurrent.ExecutorService logWriter = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private void scheduleLogFlush() {
+        if (logFlushPending.compareAndSet(false, true)) ui.postDelayed(logFlusher, 1000);
+    }
+
     private final Runnable logFlusher = new Runnable() { public void run() {
         if (capturing) { ui.postDelayed(this, 1000); return; }        // never touch the card during a shot
-        new Thread(new Runnable() { public void run() { flushLog(false); } }).start();
+        logFlushPending.set(false);
+        try {
+            logWriter.execute(new Runnable() { public void run() { flushLog(false); } });
+        } catch (Throwable t) { /* rejected: nothing to do, the next forced flush writes the lines */ }
     } };
 
+    /** Takes the waiting lines and appends them to FIPROBE.TXT as one step (under logFileLock), so two flushes on
+     *  different threads cannot swap their chunks. Unless forced, a shot that has started puts the lines back. */
     private void flushLog(boolean force) {
-        String chunk;
-        synchronized (logBuf) {
-            if (logBuf.length() == 0 || (capturing && !force)) return;
-            chunk = logBuf.toString();
-            logBuf.setLength(0);
-        }
         synchronized (logFileLock) {
+            String chunk;
+            synchronized (logBuf) {
+                if (logBuf.length() == 0) return;
+                if (capturing && !force) { scheduleLogFlush(); return; }
+                chunk = logBuf.toString();
+                logBuf.setLength(0);
+            }
             FileWriter w = null;
             try {
                 w = new FileWriter(new File(card, "FIPROBE.TXT"), true);
@@ -2874,6 +2883,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 } catch (Throwable ignored) {}
                 restoreCamera(false);
                 unflipForExit();
+                try { flushLog(true); } catch (Throwable ignored) {}   // the restore lines too
                 if (prev != null) prev.uncaughtException(th, t);
             }
         });
