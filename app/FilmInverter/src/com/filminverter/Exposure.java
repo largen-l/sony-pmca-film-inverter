@@ -39,13 +39,13 @@ final class Exposure {
 
     private final Host host;
     private final Handler ui;
-    private CameraEx cam;
+    private volatile CameraEx cam;
 
     // last known values (-1: unknown)
     private int aperture = -1, apMin = -1, apMax = -1;             // f-number x 100 (assumed)
     private int ssN = -1, ssD = -1, ssMinN = -1, ssMinD = -1, ssMaxN = -1, ssMaxD = -1;
     private int iso = -1, autoIso = -1;
-    private final List<Integer> isoList = new ArrayList<Integer>();
+    private volatile List<Integer> isoList = new ArrayList<Integer>();   // replaced whole, never changed in place
     private int evIdx, evMin, evMax;
     private float evStep;
     private String lensName = "";
@@ -56,7 +56,7 @@ final class Exposure {
     private int target = -1, targetKind = -1, tries, stuck;
     private int lastBefore;
     private boolean apLearned, ssLearned;
-    private boolean lensSeen;                                        // an electronic lens answered this session
+    private boolean lensSeen;                                        // an electronic lens answered (cleared by forgetLens)
     private boolean evToastShown;                            // increment direction seen once: keep it
     private static final int BULB = 65535;                           // shutter numerator the camera reports for BULB
 
@@ -153,15 +153,16 @@ final class Exposure {
                 if (s != null && ssD < 0) { ssN = ((Number) s.first).intValue(); ssD = ((Number) s.second).intValue(); }
             } catch (Throwable t) { host.log("getShutterSpeed: " + t); }
             try { iso = m.getISOSensitivity(); } catch (Throwable t) { host.log("getISOSensitivity: " + t); }
-            isoList.clear();
+            List<Integer> isos = new ArrayList<Integer>();
             try {
                 List<?> l = m.getSupportedISOSensitivities();
                 if (l != null) for (Object o : l) {
-                    try { isoList.add(o instanceof Number ? ((Number) o).intValue() : Integer.parseInt(o.toString().trim())); }
+                    try { isos.add(o instanceof Number ? ((Number) o).intValue() : Integer.parseInt(o.toString().trim())); }
                     catch (NumberFormatException ignored) {}
                 }
                 host.log("ISO list " + l);
             } catch (Throwable t) { host.log("ISO list: " + t); }
+            isoList = isos;                                           // one assignment: the UI thread reads it
             evMin = p.getMinExposureCompensation(); evMax = p.getMaxExposureCompensation();
             evStep = p.getExposureCompensationStep(); evIdx = p.getExposureCompensation();
             host.log("exposure: aperture=" + aperture + " shutter=" + ssN + "/" + ssD + " iso=" + iso
@@ -170,8 +171,14 @@ final class Exposure {
     }
 
     // ------------------------------------------------------------------ queries
-    /** An electronic lens answered at some point this session (it may not be answering right now). */
+    /**
+     * An electronic lens answered at some point this session (it may not be answering right now). Cleared by
+     * forgetLens when a wait for it timed out; set again when a lens answers.
+     */
     boolean lensSeen() { return lensSeen; }
+
+    /** The lens did not answer within the wait (swapped for one without contacts?): stop waiting for it. */
+    void forgetLens() { lensSeen = false; }
 
     /**
      * Is the lens answering right now? After the camera is opened again, an adapted A-mount lens can stay silent for
@@ -233,9 +240,11 @@ final class Exposure {
                 ui.removeCallbacks(stepper);
                 ui.post(stepper);
                 break;
-            case ISO:
-                if (pos >= 0 && pos < isoList.size()) setIso(isoList.get(pos));
+            case ISO: {
+                List<Integer> l = isoList;
+                if (pos >= 0 && pos < l.size()) setIso(l.get(pos));
                 break;
+            }
             default:
                 setEv(evMin + pos);
         }
@@ -250,18 +259,21 @@ final class Exposure {
 
     /** Double-tap: ISO Auto, EV 0; f/ and shutter have no "auto" here (that is the mode dial). */
     void reset(int kind) {
+        if (cam == null) return;
         if (kind == ISO) { if (isoList.contains(0)) setIso(0); }
         else if (kind == EV) setEv(0);
         else host.toast(kind == F ? "Aperture: use A mode for automatic" : "Shutter: use A or P mode for automatic");
     }
 
     private void setIso(int v) {
+        CameraEx x = cam;
+        if (x == null) return;
         try {
-            Camera c = cam.getNormalCamera();
+            Camera c = x.getNormalCamera();
             Camera.Parameters p = c.getParameters();
-            cam.createParametersModifier(p).setISOSensitivity(v);
+            x.createParametersModifier(p).setISOSensitivity(v);
             c.setParameters(p);
-            iso = cam.createParametersModifier(c.getParameters()).getISOSensitivity();
+            iso = x.createParametersModifier(c.getParameters()).getISOSensitivity();
             host.log("set ISO " + v + (iso != v ? " (READBACK " + iso + ")" : ""));
             if (iso != v) host.toast("ISO not changed (mode dial in Auto/Scene?)");
         } catch (Throwable t) { host.log("set ISO " + v + ": " + t); host.toast("ISO not supported here"); }
@@ -269,8 +281,10 @@ final class Exposure {
     }
 
     private void setEv(int idx) {
+        CameraEx x = cam;
+        if (x == null) return;
         try {
-            Camera c = cam.getNormalCamera();
+            Camera c = x.getNormalCamera();
             Camera.Parameters p = c.getParameters();
             p.setExposureCompensation(clamp(idx, evMin, evMax));
             c.setParameters(p);
@@ -284,7 +298,8 @@ final class Exposure {
     /** Steps aperture/shutter one click at a time toward `target`, waiting for the change listener in between. */
     private final Runnable stepper = new Runnable() {
         public void run() {
-            if (cam == null || target < 0) return;
+            CameraEx x = cam;
+            if (x == null || target < 0) return;
             int cur = range(targetKind)[1];
             if (cur == target || tries >= 40) { target = -1; return; }
             if (stuck >= 4) {
@@ -299,8 +314,8 @@ final class Exposure {
             tries++;
             stuck++;                                                // cleared by onMoved when the listener reports
             try {
-                if (targetKind == F) { if (inc) cam.incrementAperture(); else cam.decrementAperture(); }
-                else { if (inc) cam.incrementShutterSpeed(); else cam.decrementShutterSpeed(); }
+                if (targetKind == F) { if (inc) x.incrementAperture(); else x.decrementAperture(); }
+                else { if (inc) x.incrementShutterSpeed(); else x.decrementShutterSpeed(); }
             } catch (Throwable t) { host.log("step: " + t); target = -1; return; }
             ui.postDelayed(this, 300);
         }
@@ -317,9 +332,12 @@ final class Exposure {
             return;
         }
         if (kind != targetKind || target < 0 || before == after || before < 0) return;
+        if (kind == F && (before <= 0 || after <= 0)) return;      // aperture 0: a silent lens waking, not our step
+        boolean oneStep = stuck == 1;                            // exactly one of our steps in flight
         stuck = 0;
         boolean learned = kind == F ? apLearned : ssLearned;
-        if (learned) return;
+        if (learned || !oneStep) return;
+        if (Math.abs(kind == F ? thirdsF(after, before) : after - before) > 2) return;   // not one click: don't learn
         int wanted = target > lastBefore ? +1 : -1, got = after > before ? +1 : -1;
         if (wanted != got) {
             if (kind == F) apSign = -apSign; else ssSign = -ssSign;

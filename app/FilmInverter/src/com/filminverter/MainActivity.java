@@ -102,7 +102,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     // ------------------------------------------------------------------ camera
     private volatile boolean surfaceReady, live, busy;
-    private CameraEx cameraEx;
+    private volatile boolean resumed;                       // between onResume and onPause: live view may open
+    private volatile CameraEx cameraEx;
     private final CameraEx.GammaTable[] tables = new CameraEx.GammaTable[2];
     private int nextTable, tablesCreated;
     private boolean measureCurve;                           // plain identity curve while measuring
@@ -113,7 +114,6 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     private volatile boolean focusHeld;                    // autofocus locked once: later shots in manual focus (lens stays)
     private volatile boolean afPending;                    // half-press autofocus running
     private String userFocusMode;                           // the camera's focus mode before the app touched it
-    private boolean closingForShot;                         // restoreCamera between shots: keep held focus
     private boolean refocusQueued;
     private int afToken;                                    // the autofocus whose callback counts (later ones ignored)
     private final Runnable refocus = new Runnable() { public void run() {
@@ -122,8 +122,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
     } };
 
     private void cancelRefocus() { if (refocusQueued) { refocusQueued = false; ui.removeCallbacks(refocus); } }
-    private long lastCurveAt;
-    private boolean curvePending;
+    private long lastCurveAt, lastWbAt;
+    private boolean curvePending, wbPending;
     private static final long CURVE_MIN_MS = 150;
     private static final String[] SAVED_KEYS = {
         "whitebalance", "color-temperture-white-balance", "white-balance-shift-mode", "white-balance-shift-lb",
@@ -163,6 +163,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     @Override
     protected void onResume() {
+        resumed = true;
         super.onResume();
         applyWindowFlip();
         if (surfaceReady && !live) startLiveAsync();
@@ -170,8 +171,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     @Override
     protected void onPause() {
+        resumed = false;                                    // first: a shot or calibration in flight must not reopen
         out("onPause, " + now());
-        restoreCamera();
+        restoreCamera(false);
         saveRoll();
         unflipForExit();
         flushLog(true);
@@ -180,7 +182,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     @Override
     protected void onDestroy() {
-        restoreCamera();
+        restoreCamera(false);
         out("=== exit ===");
         flushLog(true);
         super.onDestroy();
@@ -1256,9 +1258,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             case ROW_BLACK: inHi = Math.max(inLo + 8, Math.min(1023, p * 8 + 7)); requestCurve(); break;
             case ROW_WHITE: inLo = Math.min(inHi - 8, p * 8); requestCurve(); break;
             case ROW_GAMMA: gammaX100 = 50 + 5 * p; requestCurve(); break;
-            case ROW_TEMP: temp = 2500 + 100 * p; applyWb(); break;
-            case ROW_AB: shiftAB = p - 32; applyWb(); break;
-            default: shiftGM = p - 32; applyWb(); break;
+            case ROW_TEMP: temp = 2500 + 100 * p; requestWb(); break;
+            case ROW_AB: shiftAB = p - 32; requestWb(); break;
+            default: shiftGM = p - 32; requestWb(); break;
         }
         ui.post(new Runnable() { public void run() { valueLabel.setText(rowValue()); refreshRowValues(); } });
         refreshPills();
@@ -1707,20 +1709,26 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
 
     // ================================================================== camera: live view
     private void startLiveAsync() {
-        new Thread(new Runnable() { public void run() { startLive(); } }).start();
+        new Thread(new Runnable() { public void run() { startLive(false); } }).start();
     }
 
-    private synchronized void startLive() {
-        if (live || cameraEx != null || !surfaceReady) return;
+    /**
+     * afterShot: reopened by shoot(). The camera's own settings are snapshotted only on a first open, not after a
+     * shot, so an app value that survived the close never becomes the "camera's own" value that exit restores.
+     */
+    private synchronized void startLive(boolean afterShot) {
+        if (live || cameraEx != null || !surfaceReady || !resumed) return;
         try {
             cameraEx = CameraEx.open(0, null);
             Camera cam = cameraEx.getNormalCamera();
             Camera.Parameters p = cam.getParameters();
-            savedParams.clear();
-            for (String k : SAVED_KEYS) savedParams.put(k, p.get(k));
-            if (userFocusMode == null || !focusHeld) userFocusMode = savedParams.get("focus-mode");
-            savedParams.put("focus-mode", userFocusMode);   // what exit restores (held focus reopens in manual)
-            out("saved settings: " + savedParams);
+            if (!afterShot || savedParams.isEmpty()) {
+                savedParams.clear();
+                for (String k : SAVED_KEYS) savedParams.put(k, p.get(k));
+                if (userFocusMode == null || !focusHeld) userFocusMode = savedParams.get("focus-mode");
+                savedParams.put("focus-mode", userFocusMode);   // what exit restores (held focus reopens in manual)
+                out("saved settings: " + savedParams);
+            }
             paramsChanged = false;
             if (!SAVE_FMT[saveMode].equals(savedParams.get("storage-fmt"))) setParamsWith(cam, "storage-fmt", SAVE_FMT[saveMode]);
             if (silent) setParamsWith(cam, "silent-shutter-mode", "true");
@@ -1742,7 +1750,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         } catch (Throwable t) {
             err("start live view", t);
             showToast("Camera could not start (see log)");
-            restoreCamera();
+            restoreCamera(false);
         }
     }
 
@@ -1782,10 +1790,23 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
     }
 
+    /** WB rows: like requestCurve, at most one camera write per CURVE_MIN_MS while a slider is dragged. UI thread. */
+    private void requestWb() {
+        wbActive = true;
+        long wait = lastWbAt + CURVE_MIN_MS - System.currentTimeMillis();
+        if (wait <= 0) { applyWb(); return; }
+        if (wbPending) return;
+        wbPending = true;
+        ui.postDelayed(new Runnable() { public void run() { wbPending = false; applyWb(); } }, wait);
+    }
+
+    /** During a capture only the fields change: startLive applies them when it opens the camera again. */
     private synchronized void applyWb() {
         wbActive = true;
+        lastWbAt = System.currentTimeMillis();
         CameraEx c = cameraEx;
-        if (c != null) applyWbWith(c.getNormalCamera());
+        if (c == null || capturing) return;
+        try { applyWbWith(c.getNormalCamera()); } catch (Throwable t) { err("apply WB", t); }
     }
 
     private void applyWbWith(Camera cam) {
@@ -1794,9 +1815,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 "white-balance-shift-cc", String.valueOf(shiftGM));
     }
 
-    /** Back to the camera's own white balance (as saved when live view started). */
-    private void restoreWbOnly() {
-        if (cameraEx == null) return;
+    /** Back to the camera's own white balance (as saved when live view first opened); skipped during a capture. */
+    private synchronized void restoreWbOnly() {
+        if (cameraEx == null || capturing) return;
         String[] k = {"whitebalance", "color-temperture-white-balance", "white-balance-shift-mode", "white-balance-shift-lb", "white-balance-shift-cc"};
         List<String> kv = new ArrayList<String>();
         for (String key : k) if (savedParams.get(key) != null) { kv.add(key); kv.add(savedParams.get(key)); }
@@ -1827,8 +1848,11 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
         }
     }
 
-    /** Undo everything (settings read back), curve off, preview stopped, tables and camera released. */
-    private synchronized void restoreCamera() {
+    /**
+     * Undo everything (settings read back), curve off, preview stopped, tables and camera released.
+     * keepHeldFocus: shoot() closing between shots, so a held focus stays in manual.
+     */
+    private synchronized void restoreCamera(boolean keepHeldFocus) {
         if (cameraEx == null) { live = false; return; }
         long t0 = System.currentTimeMillis();
         try {
@@ -1837,7 +1861,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 Camera.Parameters p = cam.getParameters();
                 // Between shots with focus held, stay in manual: switching back to AF while the camera closes makes it
                 // focus by itself (seen in the 0.32 log after every shot), which moved the lens off the film.
-                boolean keepManual = closingForShot && focusHeld;
+                boolean keepManual = keepHeldFocus && focusHeld;
                 for (Map.Entry<String, String> e : savedParams.entrySet()) {
                     if (e.getValue() == null || (keepManual && "focus-mode".equals(e.getKey()))) continue;
                     p.set(e.getKey(), e.getValue());
@@ -1978,7 +2002,8 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 return;
             }
         }
-        out("  lens did not answer in 15 s: shot taken anyway");
+        out("  lens did not answer in 15 s: shot taken anyway; lens forgotten: no wait until a lens answers again");
+        exposure.forgetLens();
         showToast("Lens not answering: shot taken anyway (check the lens and adapter contacts)");
     }
 
@@ -2058,7 +2083,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                     afPending = false;
                     out("half-press autofocus " + (success ? "locked" : "failed") + " +" + (System.currentTimeMillis() - t0) + " ms");
                     if (success || wasHeld) { focusHeld = true; setParams("focus-mode", "manual"); }
-                    showToast(success ? "Focus locked" : wasHeld ? "Focus not found: kept the earlier focus"
+                    showToast(success ? "Focus locked" : wasHeld ? "Focus not found: focus held where the search stopped. Half-press again, or focus by hand in MF"
                             : "Focus not found: try again, or set the lens to MF and focus by hand");
                 }
             });
@@ -2108,10 +2133,10 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             out("  released +" + (System.currentTimeMillis() - t0) + " ms");
         } }, 2500);
         Thread.sleep(3000);
-        closingForShot = true;
-        try { restoreCamera(); } finally { closingForShot = false; }
+        restoreCamera(true);
         out("  camera closed +" + (System.currentTimeMillis() - t0) + " ms");
-        startLive();
+        startLive(true);
+        if (cameraEx == null) throw new IllegalStateException(resumed ? "live view did not reopen" : "paused");
         out("  live view reopened +" + (System.currentTimeMillis() - t0) + " ms");
         if (fail[0] != null) throw new IllegalStateException("takePicture: " + fail[0].getMessage());
         // Not from t0: the lens and focus waits (up to ~19 s with an adapted lens) must not eat the search window.
@@ -2399,8 +2424,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                 int tg = shiftGM;
                 if (Math.abs(tm - bestM) < 1 && tg == bestG) break;      // the step rounds to the same setting
                 double[] rn = calShot(codes, "step " + step);
+                // minus the color-temperature part of the same step (c: slope before this step's update)
                 if (rn != null && tg != bestG && Math.signum(rn[1]) != Math.signum(best[1]))
-                    gmStep = Math.max(gmStep, Math.abs(rn[1] - best[1]) / Math.abs(tg - bestG));
+                    gmStep = Math.max(gmStep, Math.abs((rn[1] - best[1]) - c * (tm - bestM)) / Math.abs(tg - bestG));
                 if (rn != null && worst(rn) < worst(best)) {
                     double xm = tm - bestM, xg = tg - bestG;             // Broyden update of the slopes along the step
                     double n = xm * xm + xg * xg;
@@ -2420,9 +2446,9 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
             requestCurve();
             saveRoll();
             refreshRow();
-            // The camera's G–M shift moves in whole steps; on this body one step moves the green ratio ~0.17, so the
-            // closest setting can be ~0.08 off and "< 0.05" was never reached (Ektacolor, 0.35: 2%/6–10% off every
-            // run, nothing saved). Within ~0.6 of one step's effect is as neutral as this camera can make it.
+            // The camera's G–M shift moves in whole steps, so the closest setting can be half a step's effect off and
+            // "< 0.05" was never reached (Ektacolor, 0.35: 2%/6–10% off every run, nothing saved). Within ~0.6 of one
+            // step's measured effect (temperature part removed; CAL_SLOPE says ~0.05) is as neutral as it can get.
             double gmLimit = Math.max(0.05, 0.6 * gmStep);
             boolean good = Math.abs(best[0]) < 0.05 && Math.abs(best[1]) < gmLimit;
             String saved = null;
@@ -2776,7 +2802,7 @@ public class MainActivity extends SonyActivity implements SurfaceHolder.Callback
                     err("CRASH in thread " + th.getName(), t);
                     flushLog(true);
                 } catch (Throwable ignored) {}
-                restoreCamera();
+                restoreCamera(false);
                 unflipForExit();
                 if (prev != null) prev.uncaughtException(th, t);
             }

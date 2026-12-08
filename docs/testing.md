@@ -31,7 +31,7 @@ again; if it doesn't, the shot is taken anyway with a message to check the lens 
 | Test | Result |
 |---|---|
 | Measurement shots with the adapted lens: consistent exposure after the camera reopens | ✅ base read 137/138/134 then 137/136/142 (was 120 then 255) |
-| Calibrate film base (Ektacolor Pro 160) | ❌ always "close (check)", 2% / 6–10% off, nothing saved: the camera's G–M shift moves in whole steps and one step swings the green ratio ~0.17, so the < 5% target was out of reach → v0.36.0 |
+| Calibrate film base (Ektacolor Pro 160) | ❌ always "close (check)", 2% / 6–10% off, nothing saved: the camera's G–M shift moves in whole steps and one step seemed to swing the green ratio ~0.17 (that estimate also counted the step's color-temperature change; fixed after v0.36), so the < 5% target was out of reach → v0.36.0 |
 | One shot clipped right after the lens dropped out and came back wide open (f/2.8) | ⚠️ once in 4 runs |
 | d-pad left/right with Flip on | ❌ both stepped up (all rows) → v0.36.0 |
 
@@ -90,7 +90,7 @@ the app sets manual focus again right after opening. That was enough here.
 
 Only the first answer to each autofocus counts, one autofocus per half-press (the body sends several key-downs),
 none during a capture. With focus held, a half-press refocuses only when held about a second without shooting, so
-a normal shutter press keeps the focus. A failed refocus keeps the earlier focus.
+a normal shutter press keeps the focus. A failed refocus holds focus where the search stopped (the earlier focus is not restored).
 
 | Test | Result |
 |---|---|
